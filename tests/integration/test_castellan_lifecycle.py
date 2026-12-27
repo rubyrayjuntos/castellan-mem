@@ -248,12 +248,12 @@ async def test_missing_required_migration_fails_closed_and_releases(isolated) ->
 
 
 async def test_schema_check_failure_releases_pool(isolated, monkeypatch) -> None:
-    from hermes_librarian.store import Store
+    import castellan.lifecycle as lifecycle
 
-    async def boom(self):
+    async def boom(pool):
         raise RuntimeError("injected embed-column failure")
 
-    monkeypatch.setattr(Store, "require_embed_version_columns", boom)
+    monkeypatch.setattr(lifecycle, "_verify_embed_version_columns", boom)
     policy, caller = _policy_with_grant()
     with pytest.raises(SchemaNotReady):
         async with open_castellan(config=isolated, policy=policy, caller=caller, version="0.1",

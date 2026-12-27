@@ -127,7 +127,7 @@ async def test_schema_failure_after_connect_releases_the_pool(
 ):
     import castellan.lifecycle as lifecycle
 
-    async def _fail(pool, store):
+    async def _fail(pool):
         raise SchemaNotReady("simulated post-handoff schema failure")
 
     monkeypatch.setattr(lifecycle, "_verify_schema", _fail)
@@ -156,7 +156,7 @@ async def test_cancellation_after_handoff_releases_every_session(
 ):
     import castellan.lifecycle as lifecycle
 
-    async def _hang(pool, store):
+    async def _hang(pool):
         await asyncio.sleep(3600)
 
     monkeypatch.setattr(lifecycle, "_verify_schema", _hang)

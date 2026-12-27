@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from typing import Iterable
 
-from hermes_librarian.schema_guard import missing_versions
-
 REQUIRED_MIGRATION_VERSIONS: tuple[str, ...] = (
     "V1", "V2", "V3",
     "V6", "V7", "V8", "V9", "V10", "V11", "V12", "V13", "V14", "V15", "V16",
@@ -19,4 +17,5 @@ REQUIRED_MIGRATION_VERSIONS: tuple[str, ...] = (
 
 def missing_required(applied: Iterable[str]) -> list[str]:
     """Required versions absent from migration_history. Extra applied versions are not an error."""
-    return missing_versions(applied, REQUIRED_MIGRATION_VERSIONS)
+    applied_versions = set(applied)
+    return [version for version in REQUIRED_MIGRATION_VERSIONS if version not in applied_versions]

@@ -167,8 +167,10 @@ of Deliverables.
   Retro: a short note in the milestone description each sprint; a full
   post-mortem at the end of the MVP.
 
-Current sprint: **Sprint 1 (MVP), 2026-12-19 to 2027-01-02**, Deliverables
-#258–#262, gate #262 at a single candidate SHA. See issue #300.
+Current sprint: **Sprint 1 (Castellan MVP), 2026-12-19 to 2027-01-02**,
+Deliverables #314–#317, with D6 gate #317 at a single candidate SHA. The
+maintainer's current scope supersedes the older #328 D1/D2 assignment; #312
+and #313 remain open prerequisites, not active sprint Deliverables.
 
 ## Spec fragments and generated views
 

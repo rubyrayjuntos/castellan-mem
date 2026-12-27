@@ -14,7 +14,7 @@ board.
 
 | Sprint | Start | End | Deliverables | Release rows in play |
 |---|---|---|---|---|
-| Sprint 1 (MVP) | 2026-12-19 | 2027-01-02 | #258–#262 | All 14 MVP rows, gate #262 |
+| Sprint 1 (Castellan MVP) | 2026-12-19 | 2027-01-02 | #314–#317 | Castellan parity; D6 gate #317 |
 
 - **Open work, not a priority ranking:** rendering contract work [#229](https://github.com/rubyrayjuntos/hermes-librarian/issues/229) and the design-only custody review [#234](https://github.com/rubyrayjuntos/hermes-librarian/issues/234) must be resolved before related runtime work. The accepted information-fidelity policy is recorded in [#229](https://github.com/rubyrayjuntos/hermes-librarian/issues/229#issuecomment-7795549659).
 - **Governance handoff:** use [Ready for implementation](CONTRIBUTING.md#ready-for-implementation) before coding and [Review and closure](CONTRIBUTING.md#review-and-closure) after implementation. These were added in [PR #237](https://github.com/rubyrayjuntos/hermes-librarian/pull/237). [#233](https://github.com/rubyrayjuntos/hermes-librarian/issues/233) remains advisory shadow-mode work; enforcement needs a separate review and decision.

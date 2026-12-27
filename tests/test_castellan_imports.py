@@ -11,6 +11,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from castellan.lifecycle import _verify_embed_version_columns
+
 REPO = Path(__file__).resolve().parents[1]
 SRC_CASTELLAN = REPO / "src" / "castellan"
 
@@ -21,13 +25,13 @@ BLOCKED = (
     "fastembed",
     "openai",
     "tiktoken",
-    "hermes_librarian.provider",
-    "hermes_librarian.config",
+    "hermes_librarian",
 )
 
 PROBE = r"""
-import asyncio, json, sys
+import asyncio, json, sys, types
 BLOCKED = %r
+sys.path.insert(0, %r)
 attempts = []
 class Blocker:
     def find_spec(self, name, path=None, target=None):
@@ -36,6 +40,11 @@ class Blocker:
             raise ImportError("blocked for castellan isolation test: " + name)
         return None
 sys.meta_path.insert(0, Blocker())
+asyncpg = types.ModuleType("asyncpg")
+async def no_database(**kwargs):
+    raise OSError("no database for import-boundary probe")
+asyncpg.create_pool = no_database
+sys.modules["asyncpg"] = asyncpg
 from castellan import AuthorityPolicy, CastellanConfig, open_castellan
 from castellan.errors import StorageUnavailable
 policy = AuthorityPolicy()
@@ -55,11 +64,36 @@ async def main():
         outcome = "storage_unavailable"
     print(json.dumps({"attempts": attempts, "outcome": outcome}))
 asyncio.run(main())
-""" % (BLOCKED,)
+""" % (BLOCKED, str(REPO / "src"))
+
+
+class _ColumnCheckPool:
+    def __init__(self, count: int) -> None:
+        self.count = count
+
+    def acquire(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    async def fetchval(self, query: str) -> int:
+        assert "information_schema.columns" in query
+        assert "table_name = 'conversations'" in query
+        return self.count
+
+
+async def test_core_embed_column_check_preserves_schema_guard() -> None:
+    await _verify_embed_version_columns(_ColumnCheckPool(2))
+    with pytest.raises(RuntimeError, match="required embed version columns"):
+        await _verify_embed_version_columns(_ColumnCheckPool(1))
 
 
 def test_open_path_imports_no_host_or_model_dependency(tmp_path) -> None:
-    env = {"PYTHONPATH": str(REPO / "src"), "PATH": "/usr/bin:/bin"}
+    env = {"PATH": "/usr/bin:/bin"}
     proc = subprocess.run(
         [sys.executable, "-I", "-c", PROBE],
         cwd=tmp_path,  # outside the checkout
@@ -77,7 +111,7 @@ def test_open_path_imports_no_host_or_model_dependency(tmp_path) -> None:
 def test_castellan_sources_have_no_reverse_dependencies() -> None:
     forbidden = re.compile(
         r"^\s*(?:from|import)\s+(agent|hermes_agent|mcp|fastembed|openai|tiktoken|"
-        r"hermes_librarian\.(provider|config|embed|librarian_install|install_cli))\b",
+        r"hermes_librarian\.(store|schema_guard|provider|config|embed|librarian_install|install_cli))\b",
         re.M,
     )
     offenders = []

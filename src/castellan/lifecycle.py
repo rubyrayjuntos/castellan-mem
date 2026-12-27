@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from dataclasses import replace
-from typing import AsyncIterator
-
-from hermes_librarian.store import Store
+from dataclasses import dataclass, replace
+from typing import Any, AsyncIterator
 
 from .authority import AccessContext, AuthorityPolicy, Subject
 from .config import CastellanConfig
@@ -32,15 +30,22 @@ _OPEN = "open"
 _CLOSED = "closed"
 
 
+@dataclass(slots=True)
+class _PostgresStorage:
+    pool: Any
+    embed_model: str
+    embed_dim: int
+
+
 class CastellanHandle:
     """Opaque handle bound to one authorized context. Not constructed by callers."""
 
     __slots__ = ("_context", "_policy", "_store", "_state")
 
-    def __init__(self, context: AccessContext, policy: AuthorityPolicy, store: Store) -> None:
+    def __init__(self, context: AccessContext, policy: AuthorityPolicy, store: Any) -> None:
         self._context = context
         self._policy = policy
-        self._store: Store | None = store
+        self._store: Any | None = store
         self._state = _OPEN
 
     @property
@@ -106,7 +111,22 @@ async def _open_pool(config: CastellanConfig):
     return pool
 
 
-async def _verify_schema(pool, store: Store) -> None:
+async def _verify_embed_version_columns(pool: Any) -> None:
+    async with pool.acquire() as conn:
+        count = await conn.fetchval(
+            """
+            SELECT COUNT(*)
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'conversations'
+              AND column_name IN ('embed_model', 'embed_dim')
+            """
+        )
+    if int(count or 0) != 2:
+        raise RuntimeError("required embed version columns are missing")
+
+
+async def _verify_schema(pool: Any) -> None:
     failure = None
     rows = []
     try:
@@ -120,9 +140,9 @@ async def _verify_schema(pool, store: Store) -> None:
     if missing:
         raise SchemaNotReady("missing required migrations: " + ", ".join(missing))
     try:
-        await store.require_embed_version_columns()
+        await _verify_embed_version_columns(pool)
     except Exception as exc:
-        raise SchemaNotReady(f"embed version columns unavailable ({type(exc).__name__})")
+        raise SchemaNotReady(f"embed version columns unavailable ({type(exc).__name__})") from None
 
 
 async def _release_pool(pool, timeout_s: float) -> None:
@@ -161,14 +181,8 @@ async def open_castellan(
 
     pool = await _open_pool(config)
     try:
-        store = Store(
-            pool,
-            graph_name=config.graph,
-            embed_model=config.embed_model,
-            embed_dim=config.embed_dim,
-            hnsw_ef_search=config.hnsw_ef_search,
-        )
-        await _verify_schema(pool, store)
+        await _verify_schema(pool)
+        store = _PostgresStorage(pool, config.embed_model, config.embed_dim)
     except BaseException:
         await _release_pool(pool, config.close_timeout_s)
         raise

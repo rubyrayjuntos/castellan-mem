@@ -189,8 +189,9 @@ a missing requirement.
 
 Sprints, the sprint board, Deliverable timeboxes, release criteria issues
 and criteria-based PR approval are governed by
-[GOVERNANCE.md](GOVERNANCE.md#sprints). Current sprint: Sprint 1 (MVP),
-2026-12-19 to 2027-01-02.
+[GOVERNANCE.md](GOVERNANCE.md#sprints). Current sprint: Sprint 1 (Castellan MVP),
+2026-12-19 to 2027-01-02, Deliverables #314–#317 (D6 gate #317). #312 and
+#313 remain open prerequisites, not active sprint Deliverables.
 
 ## Migration and DDL
 
