@@ -13,7 +13,7 @@ from dataclasses import replace
 
 import pytest
 
-from castellan import (
+from castellan_mem import (
     AccessDenied,
     AccessRevoked,
     AuthorityPolicy,
@@ -36,8 +36,8 @@ from castellan import (
     remember,
     status,
 )
-from castellan.lifecycle import CastellanHandle
-from castellan.packing import DEFAULT_FULL_SPAN_CAP, DEFAULT_SPAN_CHARS
+from castellan_mem.lifecycle import CastellanHandle
+from castellan_mem.packing import DEFAULT_FULL_SPAN_CAP, DEFAULT_SPAN_CHARS
 
 ALL_ACTIONS = ["open", "remember", "status", "recall", "get", "flush",
               "prefetch", "end_session"]
@@ -481,7 +481,7 @@ def test_pack_injection_custom_arguments_byte_identical() -> None:
 # ----------------------------------------------------------------- prefetch
 
 def test_prefetch_settings_bound_at_open_with_legacy_defaults() -> None:
-    from castellan._prefetch import _PrefetchSettings
+    from castellan_mem._prefetch import _PrefetchSettings
 
     _p, _c, _g, handle = make_handle(FakeStore())
     assert handle._prefetch_settings == _PrefetchSettings()

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import inspect
 
-import castellan
-from castellan.operations import OPERATIONS
+import castellan_mem
+from castellan_mem.operations import OPERATIONS
 
 EXPORT_ALIASES = {
     "expand_paths": "expand_paths_op",
@@ -19,7 +19,7 @@ def test_every_registered_operation_has_one_public_callable() -> None:
     noncallable: list[str] = []
     for operation in OPERATIONS:
         export = EXPORT_ALIASES.get(operation, operation)
-        value = getattr(castellan, export, None)
+        value = getattr(castellan_mem, export, None)
         if value is None:
             missing.append(operation)
         elif not callable(value):
@@ -35,7 +35,7 @@ def test_registered_operations_are_async_callables() -> None:
         operation
         for operation in OPERATIONS
         if not inspect.iscoroutinefunction(
-            getattr(castellan, EXPORT_ALIASES.get(operation, operation))
+            getattr(castellan_mem, EXPORT_ALIASES.get(operation, operation))
         )
     ]
     assert not not_async, f"registered operations are not async: {not_async}"

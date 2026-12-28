@@ -11,10 +11,10 @@ import os
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import _rendering as core
-from castellan import _tokens as tokens
-from castellan import pack_injection
-from castellan._work_summarize import extractive_summary
+from castellan_mem import _rendering as core
+from castellan_mem import _tokens as tokens
+from castellan_mem import pack_injection
+from castellan_mem._work_summarize import extractive_summary
 from hermes_librarian import provider_helpers as legacy
 from hermes_librarian import tokens as old_tokens
 from hermes_librarian.work_summarize import extractive_summary as old_summary

@@ -149,7 +149,7 @@ class CoreDriver:
     """The core's public mutate_memory on an opened handle for one owner."""
 
     def __init__(self, dsn: str, owner: str):
-        from castellan import AuthorityPolicy, CastellanConfig, open_castellan
+        from castellan_mem import AuthorityPolicy, CastellanConfig, open_castellan
         parts = urlsplit(dsn)
         kw = {"embed_url": OLLAMA} if ollama_up() else {}
         self.config = CastellanConfig.from_environment(
@@ -165,7 +165,7 @@ class CoreDriver:
         self._open = open_castellan
 
     async def send_many(self, calls: list[dict]) -> None:
-        from castellan import mutate_memory
+        from castellan_mem import mutate_memory
         async with self._open(config=self.config, policy=self.policy, caller=self.caller,
                               version="0.1", principal="python", owner=self.owner,
                               scope="memory") as handle:
@@ -307,7 +307,7 @@ async def test_blank_remove_and_replayed_blank_outbox_item_delete_nothing(guarde
 
 
 async def test_store_remove_refuses_blank_text_in_both_stores(guarded_dsn, store):
-    from castellan.storage import _StorageContext
+    from castellan_mem.storage import _StorageContext
     owner = f"nr-s-{uuid4().hex[:6]}"
     mem = NOTES[:3]
     for n in mem:
@@ -321,7 +321,7 @@ async def test_store_remove_refuses_blank_text_in_both_stores(guarded_dsn, store
 
 
 async def test_non_empty_content_without_metadata_keeps_substring_behavior(guarded_dsn, store):
-    from castellan.storage import _StorageContext
+    from castellan_mem.storage import _StorageContext
     owner = f"nr-c-{uuid4().hex[:6]}"
     core_store = _StorageContext(store.pool, "hermes_knowledge", "nomic-embed-text", 768, 100)
     for s, target in ((store, "memory"), (core_store, "user")):

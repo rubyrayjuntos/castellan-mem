@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import pytest
 
-from castellan import (
+from castellan_mem import (
     AccessDenied,
     AccessRevoked,
     AuthorityPolicy,

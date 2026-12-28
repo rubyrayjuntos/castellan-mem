@@ -15,10 +15,10 @@ from uuid import uuid4
 
 import pytest
 
-from castellan import _adaptive as core_adaptive
-from castellan import _lexical as core_lexical
-from castellan.embedding import Embedder, vec_to_literal
-from castellan.storage import _StorageContext
+from castellan_mem import _adaptive as core_adaptive
+from castellan_mem import _lexical as core_lexical
+from castellan_mem.embedding import Embedder, vec_to_literal
+from castellan_mem.storage import _StorageContext
 from hermes_librarian import adaptive as legacy_adaptive
 from hermes_librarian import lexical as legacy_lexical
 from hermes_librarian.store import Store

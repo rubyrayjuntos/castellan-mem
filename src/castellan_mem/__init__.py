@@ -16,7 +16,7 @@ Not claimed: full conformance to the seven-operation contract. There is no
 receipt table or key unique index (cross-process retry races remain; #333
 deferred to the D5 parity review), no audit/decision capture (status audit is
 unconfirmed, flush is unsettled with zero pending), and no extraction. See
-castellan.operations for the full list.
+castellan_mem.operations for the full list.
 
 See docs/specs/memory-core/v0.1/README.md and embedded-lifecycle.md.
 """

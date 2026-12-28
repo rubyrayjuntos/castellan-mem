@@ -10,23 +10,23 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan._expand import _ExpandSettings, expand_paths, owner_scoped_paths
-from castellan._modules import (
+from castellan_mem._expand import _ExpandSettings, expand_paths, owner_scoped_paths
+from castellan_mem._modules import (
     ManifestError,
     load_manifest_text,
     module_count_sql,
     module_payload,
 )
-from castellan._rendering import parse_span_ref as core_parse_span_ref
-from castellan._tools import MEMORY_GET_MAX_IDS, MEMORY_SEARCH_MAX_K
-from castellan._walk import (
+from castellan_mem._rendering import parse_span_ref as core_parse_span_ref
+from castellan_mem._tools import MEMORY_GET_MAX_IDS, MEMORY_SEARCH_MAX_K
+from castellan_mem._walk import (
     WalkRow,
 )
-from castellan._walk import beam_score as core_beam
-from castellan._walk import clamp_cos as core_clamp
-from castellan._walk import consensus_decay as core_decay
-from castellan._walk import parse_embedding as core_parse_embedding
-from castellan._walk import provenance_boost as core_boost
+from castellan_mem._walk import beam_score as core_beam
+from castellan_mem._walk import clamp_cos as core_clamp
+from castellan_mem._walk import consensus_decay as core_decay
+from castellan_mem._walk import parse_embedding as core_parse_embedding
+from castellan_mem._walk import provenance_boost as core_boost
 from hermes_librarian.provider_helpers import parse_span_ref as legacy_parse_span_ref
 from hermes_librarian.walk import beam_score as legacy_beam
 from hermes_librarian.walk import clamp_cos as legacy_clamp

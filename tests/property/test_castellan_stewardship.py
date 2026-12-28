@@ -13,13 +13,13 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import AuthorityPolicy, compact_concepts, delete_spans, health
-from castellan._about_concepts import _extract_concepts as core_extract
-from castellan._about_concepts import should_purge_concept as core_purge
-from castellan._compaction import _cosine_similarity as core_cosine
-from castellan._compaction import compaction_keepers as core_keepers
-from castellan.errors import AccessDenied, InvalidRequest
-from castellan.lifecycle import CastellanHandle
+from castellan_mem import AuthorityPolicy, compact_concepts, delete_spans, health
+from castellan_mem._about_concepts import _extract_concepts as core_extract
+from castellan_mem._about_concepts import should_purge_concept as core_purge
+from castellan_mem._compaction import _cosine_similarity as core_cosine
+from castellan_mem._compaction import compaction_keepers as core_keepers
+from castellan_mem.errors import AccessDenied, InvalidRequest
+from castellan_mem.lifecycle import CastellanHandle
 from hermes_librarian.about_concepts import _extract_concepts as legacy_extract
 from hermes_librarian.about_concepts import should_purge_concept as legacy_purge
 from hermes_librarian.store import compaction_keepers as legacy_keepers
@@ -182,15 +182,15 @@ async def test_stewardship_health_counts_and_ledger() -> None:
 
 # --- PR 5 decision log / metrics / shadow differentials ---
 
-from castellan._decision_log import Pseudonymizer as CorePseudonymizer  # noqa: E402
-from castellan._decision_log import Scope as CoreScope
-from castellan._decision_log import chain_rows as core_chain_rows
-from castellan._decision_log import clean_meta as core_clean_meta
-from castellan._decision_log import entry_hash as core_entry_hash
-from castellan._decision_log import verify_chain as core_verify_chain
-from castellan._metrics import compute as core_compute  # noqa: E402
-from castellan._shadow import query_key as core_query_key  # noqa: E402
-from castellan._stewardship import _StewardshipSettings  # noqa: E402
+from castellan_mem._decision_log import Pseudonymizer as CorePseudonymizer  # noqa: E402
+from castellan_mem._decision_log import Scope as CoreScope
+from castellan_mem._decision_log import chain_rows as core_chain_rows
+from castellan_mem._decision_log import clean_meta as core_clean_meta
+from castellan_mem._decision_log import entry_hash as core_entry_hash
+from castellan_mem._decision_log import verify_chain as core_verify_chain
+from castellan_mem._metrics import compute as core_compute  # noqa: E402
+from castellan_mem._shadow import query_key as core_query_key  # noqa: E402
+from castellan_mem._stewardship import _StewardshipSettings  # noqa: E402
 from hermes_librarian.decision_log import Decision as LegacyDecision  # noqa: E402
 from hermes_librarian.decision_log import Pseudonymizer as LegacyPseudonymizer
 from hermes_librarian.decision_log import Scope as LegacyScope
@@ -232,7 +232,7 @@ def test_stewardship_shadow_query_key_differential(secret, text) -> None:
 def test_stewardship_hash_chain_and_tamper_differential() -> None:
     import datetime
 
-    from castellan._decision_log import Decision as CoreDecision
+    from castellan_mem._decision_log import Decision as CoreDecision
     now = datetime.datetime(2026, 12, 22, tzinfo=datetime.timezone.utc)
     def legacy_decision(action):
         return LegacyDecision(owner="alice", action=action, target_ref=None,

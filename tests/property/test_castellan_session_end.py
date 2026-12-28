@@ -7,8 +7,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import AccessDenied, AuthorityPolicy, end_session, record_turn
-from castellan.lifecycle import CastellanHandle
+from castellan_mem import AccessDenied, AuthorityPolicy, end_session, record_turn
+from castellan_mem.lifecycle import CastellanHandle
 
 
 class _Drain:

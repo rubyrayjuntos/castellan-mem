@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SRC_CASTELLAN = REPO / "src" / "castellan"
+SRC_CASTELLAN = REPO / "src" / "castellan_mem"
 
 BLOCKED = (
     "agent",
@@ -38,47 +38,47 @@ class Blocker:
             raise ImportError("blocked for castellan isolation test: " + name)
         return None
 sys.meta_path.insert(0, Blocker())
-from castellan import AuthorityPolicy, CastellanConfig, open_castellan
-from castellan.errors import StorageUnavailable
-import castellan.embedding  # must not load model/HTTP dependencies at import time
-import castellan._adaptive  # CAP-030 pure deps: no host/model dependency
-import castellan._fusion  # CAP-027 RRF: no host/model dependency
-import castellan._lexical  # CAP-027 lexical/recency: no host/model dependency
-import castellan.storage  # extracted lexical_search SQL boundary
-import castellan._claim_walk  # CAP-028 claim walk: no host/model dependency
-import castellan._entities  # CAP-028 normalization: no host/model dependency
-import castellan._retrieve_hybrid  # CAP-028/029 orchestration: no host/model dependency
-import castellan._quantities  # CAP-031 quantity routing: no host/model dependency
-import castellan._age_cypher  # CAP-025 cypher helpers: no host/model dependency
-import castellan._store_merge  # CAP-025 batched MERGE: no host/model dependency
-import castellan._ingest_docs  # CAP-025 document indexing: no host/model dependency
-import castellan._prefetch  # CAP-032 prefetch assembly: no host/model dependency
-import castellan._ingest  # PR 3 ingestion engine: no host/model dependency
-import castellan._turn_filter  # PR 3 admission filter: pure
-import castellan._write_outcome  # PR 3 ledger: pure
-import castellan._reception  # PR 3 reception stage: pure
-import castellan._extract_nouns  # PR 3 noun stage: pure
-import castellan._claim_store  # PR 3 claim-record store functions
-import castellan._extraction  # PR 4a extraction engine: no host/model dependency
-import castellan._extract_publish  # PR 4a publish: no host/model dependency
-import castellan._model_extract  # PR 4a model client shape/grounding: client host-side
-import castellan._work_status  # PR 4a work status: pure
-import castellan._work_artifact_verify  # PR 4a artifact verify: local subprocess only
-import castellan._hmac_keys  # PR 4a HMAC key reader: env mapping only
-import castellan._turn_boundaries  # PR 4a segment boundaries: pure
-import castellan._decision_log  # PR 5 decision capture: no host/model dependency
-import castellan._metrics  # PR 5 stewardship metrics: pure
-import castellan._shadow  # PR 5 shadow recording: hashed keys only
-import castellan._stewardship  # PR 5 settings: pure
-import castellan._compaction  # PR 5 compaction: pure keepers + store calls
-import castellan._verify  # PR 5 verify core: no CLI/host dependency
-import castellan._walk  # PR 6 walk scoring: pure
-import castellan._expand  # PR 6 graph expansion: store calls only
-import castellan._tools  # PR 6 tool semantics: core prefetch/rendering only
-import castellan._explorer  # PR 6 explorer store queries
-import castellan._graph_view  # PR 6 graph data helpers: pure
-import castellan._graph_data  # PR 6 graph inspection data queries
-import castellan._modules  # PR 6 module manifest/doctor core
+from castellan_mem import AuthorityPolicy, CastellanConfig, open_castellan
+from castellan_mem.errors import StorageUnavailable
+import castellan_mem.embedding  # must not load model/HTTP dependencies at import time
+import castellan_mem._adaptive  # CAP-030 pure deps: no host/model dependency
+import castellan_mem._fusion  # CAP-027 RRF: no host/model dependency
+import castellan_mem._lexical  # CAP-027 lexical/recency: no host/model dependency
+import castellan_mem.storage  # extracted lexical_search SQL boundary
+import castellan_mem._claim_walk  # CAP-028 claim walk: no host/model dependency
+import castellan_mem._entities  # CAP-028 normalization: no host/model dependency
+import castellan_mem._retrieve_hybrid  # CAP-028/029 orchestration: no host/model dependency
+import castellan_mem._quantities  # CAP-031 quantity routing: no host/model dependency
+import castellan_mem._age_cypher  # CAP-025 cypher helpers: no host/model dependency
+import castellan_mem._store_merge  # CAP-025 batched MERGE: no host/model dependency
+import castellan_mem._ingest_docs  # CAP-025 document indexing: no host/model dependency
+import castellan_mem._prefetch  # CAP-032 prefetch assembly: no host/model dependency
+import castellan_mem._ingest  # PR 3 ingestion engine: no host/model dependency
+import castellan_mem._turn_filter  # PR 3 admission filter: pure
+import castellan_mem._write_outcome  # PR 3 ledger: pure
+import castellan_mem._reception  # PR 3 reception stage: pure
+import castellan_mem._extract_nouns  # PR 3 noun stage: pure
+import castellan_mem._claim_store  # PR 3 claim-record store functions
+import castellan_mem._extraction  # PR 4a extraction engine: no host/model dependency
+import castellan_mem._extract_publish  # PR 4a publish: no host/model dependency
+import castellan_mem._model_extract  # PR 4a model client shape/grounding: client host-side
+import castellan_mem._work_status  # PR 4a work status: pure
+import castellan_mem._work_artifact_verify  # PR 4a artifact verify: local subprocess only
+import castellan_mem._hmac_keys  # PR 4a HMAC key reader: env mapping only
+import castellan_mem._turn_boundaries  # PR 4a segment boundaries: pure
+import castellan_mem._decision_log  # PR 5 decision capture: no host/model dependency
+import castellan_mem._metrics  # PR 5 stewardship metrics: pure
+import castellan_mem._shadow  # PR 5 shadow recording: hashed keys only
+import castellan_mem._stewardship  # PR 5 settings: pure
+import castellan_mem._compaction  # PR 5 compaction: pure keepers + store calls
+import castellan_mem._verify  # PR 5 verify core: no CLI/host dependency
+import castellan_mem._walk  # PR 6 walk scoring: pure
+import castellan_mem._expand  # PR 6 graph expansion: store calls only
+import castellan_mem._tools  # PR 6 tool semantics: core prefetch/rendering only
+import castellan_mem._explorer  # PR 6 explorer store queries
+import castellan_mem._graph_view  # PR 6 graph data helpers: pure
+import castellan_mem._graph_data  # PR 6 graph inspection data queries
+import castellan_mem._modules  # PR 6 module manifest/doctor core
 policy = AuthorityPolicy()
 caller = policy.issue_subject("probe-app")
 policy.grant(caller, owner="owner-a", scope="notes", actions=frozenset({"open"}))
@@ -153,3 +153,9 @@ def test_castellan_sources_have_no_reverse_dependencies() -> None:
                 continue
             offenders.append(f"{path.relative_to(REPO)}: {m.group(0).strip()}")
     assert offenders == []
+
+
+def test_new_namespace_exists_without_legacy_package() -> None:
+    """The active source tree exposes only the new core namespace."""
+    assert (REPO / "src" / "castellan_mem" / "__init__.py").is_file()
+    assert not (REPO / "src" / "castellan").exists()

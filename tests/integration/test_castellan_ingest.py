@@ -22,9 +22,9 @@ from uuid import uuid4
 
 import pytest
 
-from castellan._ingest import WriteEngine, _IngestSettings, build_turn_items
-from castellan.embedding import Embedder, warm_local_embedder
-from castellan.storage import _StorageContext
+from castellan_mem._ingest import WriteEngine, _IngestSettings, build_turn_items
+from castellan_mem.embedding import Embedder, warm_local_embedder
+from castellan_mem.storage import _StorageContext
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.provider import HermesLibrarianMemoryProvider
 from hermes_librarian.store import Store
@@ -131,7 +131,7 @@ async def test_core_ingest_matches_legacy_drain(guarded_target, tmp_path):
             for item in items:
                 result = await engine.enqueue(item)
                 assert result.status == "admitted", result
-        from castellan._ingest import build_memory_item
+        from castellan_mem._ingest import build_memory_item
         mem_item = build_memory_item(
             core_owner, f"pr3-{key}-core", "add", "memory",
             "The Zyzzogeton key lives under the blue pot.", {})

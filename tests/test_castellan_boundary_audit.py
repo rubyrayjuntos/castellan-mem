@@ -6,7 +6,7 @@ dependencies on the Hermes application namespace and zero direct legacy
 frozen comparator. This complements ``test_castellan_imports.py`` (open
 path probe) with:
 
-- an AST audit of every ``src/castellan`` module for static imports,
+- an AST audit of every ``src/castellan_mem`` module for static imports,
   dynamic-import string literals, and legacy ``Store`` construction;
 - a runtime audit that imports *every* castellan submodule in a
   subprocess with a meta-path blocker on ``hermes_librarian`` and then
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SRC_CASTELLAN = REPO / "src" / "castellan"
+SRC_CASTELLAN = REPO / "src" / "castellan_mem"
 
 FORBIDDEN_ROOTS = ("hermes_librarian", "hermes_memory")
 
@@ -120,10 +120,10 @@ class Blocker:
             raise ImportError("blocked for boundary audit: " + name)
         return None
 sys.meta_path.insert(0, Blocker())
-import castellan
+import castellan_mem
 failed = {}
-for info in pkgutil.iter_modules(castellan.__path__):
-    name = "castellan." + info.name
+for info in pkgutil.iter_modules(castellan_mem.__path__):
+    name = "castellan_mem." + info.name
     try:
         importlib.import_module(name)
     except Exception as exc:  # noqa: BLE001 - reported, asserted below

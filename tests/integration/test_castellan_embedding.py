@@ -32,7 +32,7 @@ if mode == "core":
                 raise ImportError("forbidden host import: " + name)
             return None
     sys.meta_path.insert(0, Blocker())
-    from castellan.embedding import Embedder, get_shared_embedder, warm_local_embedder
+    from castellan_mem.embedding import Embedder, get_shared_embedder, warm_local_embedder
     options = {"cache_dir": cache}
 else:
     from hermes_librarian.embed import Embedder, get_shared_embedder, warm_local_embedder

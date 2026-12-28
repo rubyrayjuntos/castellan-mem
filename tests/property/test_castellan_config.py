@@ -7,8 +7,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan.config import CastellanConfig, SecretStr
-from castellan.errors import ConfigError
+from castellan_mem.config import CastellanConfig, SecretStr
+from castellan_mem.errors import ConfigError
 
 PASSWORD = st.text(alphabet=string.ascii_letters + string.digits + "!#%", min_size=16, max_size=64)
 

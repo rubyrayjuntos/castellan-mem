@@ -22,16 +22,29 @@ ROOT = Path(__file__).resolve().parents[1]
 SMOKE_DSN = "postgresql://127.0.0.1:1/hermes_ci_wheel"
 
 SMOKE = r"""
+import importlib.util
 import json
 import os
 import sys
 from pathlib import Path
 
+import castellan_mem
 import hermes_librarian
 
 installed = Path(hermes_librarian.__file__).resolve()
 if "site-packages" not in installed.parts:
     raise SystemExit("import is not the installed wheel: " + str(installed))
+core_installed = Path(castellan_mem.__file__).resolve()
+if "site-packages" not in core_installed.parts:
+    raise SystemExit("core import is not from the installed wheel: " + str(core_installed))
+if importlib.util.find_spec("castellan") is not None:
+    raise SystemExit("legacy castellan package is present in the installed wheel")
+try:
+    __import__("castellan")
+except ModuleNotFoundError:
+    pass
+else:
+    raise SystemExit("legacy castellan import unexpectedly succeeded")
 
 providers = []
 

@@ -1,10 +1,10 @@
 """Castellan operations: v0.1 remember/status/recall/get/flush/record_turn/end_session
 plus the HM-00B semantic ``prefetch`` operation (#324).
 
-``open``/``close`` live in :mod:`castellan.lifecycle`; this module implements the
+``open``/``close`` live in :mod:`castellan_mem.lifecycle`; this module implements the
 other five operations of the v0.1 contract
 (docs/specs/memory-core/v0.1/README.md) as async functions taking an opaque
-handle plus the caller's :class:`~castellan.authority.Subject`.
+handle plus the caller's :class:`~castellan_mem.authority.Subject`.
 
 Authority: every call re-authorizes. The bound context is re-checked first
 (copied handle presented by another subject -> ``AccessDenied``; revoked grant

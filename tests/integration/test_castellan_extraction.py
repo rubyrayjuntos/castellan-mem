@@ -30,10 +30,10 @@ from uuid import uuid4
 
 import pytest
 
-from castellan._extract_publish import publish_rules
-from castellan._extraction import ExtractionEngine, _ExtractionSettings
-from castellan.embedding import Embedder
-from castellan.storage import _StorageContext
+from castellan_mem._extract_publish import publish_rules
+from castellan_mem._extraction import ExtractionEngine, _ExtractionSettings
+from castellan_mem.embedding import Embedder
+from castellan_mem.storage import _StorageContext
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.extraction_jobs import job_specs as legacy_job_specs
 from hermes_librarian.extraction_worker import run_extraction_once as legacy_once

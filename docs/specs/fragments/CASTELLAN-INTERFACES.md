@@ -19,7 +19,7 @@ superseded_by:
 
 ### Hermes adapter (decided)
 
-- It is a separate package of new code outside `src/castellan`. Building it changes neither the core nor the current `hermes_librarian` plugin. *Undecided:* its folder and package path.
+- It is a separate package of new code outside `src/castellan_mem`. Building it changes neither the core nor the current `hermes_librarian` plugin. *Undecided:* its folder and package path.
 - It uses only the public API. It opens no database connection and contains no database driver, SQL, ranking or rendering code. It returns the evidence the core rendered.
 - Profile, owner and session come from trusted Hermes context, never from message text.
 - Every `MemoryProvider` hook, both memory tools and every configured mode has a mapping or a stated reason to skip it. That includes session switches while Hermes is running (`/new`, `/resume`, `/branch`, compression), which arrive through `on_session_switch`.

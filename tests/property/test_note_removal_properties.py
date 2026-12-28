@@ -112,7 +112,7 @@ def pg(request):
         assert bad not in dsn
     import asyncpg
 
-    from castellan.storage import _StorageContext
+    from castellan_mem.storage import _StorageContext
     from hermes_librarian.store import Store
 
     async def setup():

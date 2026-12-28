@@ -17,11 +17,11 @@ from uuid import uuid4
 
 import pytest
 
-from castellan import _rendering as core_render
-from castellan import _tokens as core_tokens
-from castellan import pack_injection
-from castellan.embedding import Embedder, vec_to_literal
-from castellan.storage import _StorageContext
+from castellan_mem import _rendering as core_render
+from castellan_mem import _tokens as core_tokens
+from castellan_mem import pack_injection
+from castellan_mem.embedding import Embedder, vec_to_literal
+from castellan_mem.storage import _StorageContext
 from hermes_librarian import provider_helpers as legacy_render
 from hermes_librarian import tokens as legacy_tokens
 from hermes_librarian.store import Store
@@ -117,8 +117,8 @@ class Blocker:
             raise ImportError(name)
         return None
 sys.meta_path.insert(0, Blocker())
-from castellan import pack_injection
-from castellan import _tokens
+from castellan_mem import pack_injection
+from castellan_mem import _tokens
 items, kwargs = json.load(sys.stdin)
 out = pack_injection(items, **kwargs)
 assert _tokens._ENC is not None and _tokens._ENC.name == 'cl100k_base'

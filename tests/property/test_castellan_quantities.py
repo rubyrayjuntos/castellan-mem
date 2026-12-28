@@ -14,7 +14,7 @@ from decimal import Decimal
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import _quantities as core
+from castellan_mem import _quantities as core
 from hermes_librarian import quantities as legacy
 
 QUESTION_WORDS = st.sampled_from([

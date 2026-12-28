@@ -16,9 +16,9 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 
-from castellan._ingest_docs import DEFAULT_OWNER, DocumentIngestor
-from castellan.embedding import Embedder
-from castellan.storage import _StorageContext
+from castellan_mem._ingest_docs import DEFAULT_OWNER, DocumentIngestor
+from castellan_mem.embedding import Embedder
+from castellan_mem.storage import _StorageContext
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.ingest import Ingestor
 

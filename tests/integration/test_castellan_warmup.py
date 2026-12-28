@@ -15,13 +15,13 @@ from uuid import uuid4
 
 import pytest
 
-from castellan import AuthorityPolicy, CastellanConfig
-from castellan.config import SecretStr
-from castellan.embedding import Embedder, vec_to_literal, warm_local_embedder
-from castellan.errors import AccessDenied, StorageUnavailable
-from castellan.lifecycle import _open_runtime
-from castellan.storage import _StorageContext
-from castellan.warmup import EMBED_WARMUP_JOIN_S, _WarmupSettings
+from castellan_mem import AuthorityPolicy, CastellanConfig
+from castellan_mem.config import SecretStr
+from castellan_mem.embedding import Embedder, vec_to_literal, warm_local_embedder
+from castellan_mem.errors import AccessDenied, StorageUnavailable
+from castellan_mem.lifecycle import _open_runtime
+from castellan_mem.storage import _StorageContext
+from castellan_mem.warmup import EMBED_WARMUP_JOIN_S, _WarmupSettings
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.embed import Embedder as LegacyEmbedder
 from hermes_librarian.provider import HermesLibrarianMemoryProvider

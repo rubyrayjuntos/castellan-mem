@@ -8,8 +8,8 @@ from uuid import uuid4
 import asyncpg
 import pytest
 
-from castellan import AuthorityPolicy, CastellanConfig, end_session, open_castellan, record_turn
-from castellan.embedding import warm_local_embedder
+from castellan_mem import AuthorityPolicy, CastellanConfig, end_session, open_castellan, record_turn
+from castellan_mem.embedding import warm_local_embedder
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.provider import HermesLibrarianMemoryProvider
 

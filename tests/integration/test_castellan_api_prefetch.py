@@ -3,7 +3,7 @@
 Seed owner-scoped turns/claims/quantities in one disposable migrated
 PostgreSQL/pgvector database via the legacy write path (real local ONNX
 vectors, CAP-032 seeding patterns), then compare the public
-``castellan.prefetch`` rendered evidence byte-for-byte against the
+``castellan_mem.prefetch`` rendered evidence byte-for-byte against the
 unchanged legacy provider ``_aprefetch`` across a bounded flag subset
 (defaults, lexical, hybrid, quantity). Also: remember-then-vector-visible,
 embed-failure commit honesty via a real closed-port remote embedder, and
@@ -19,7 +19,7 @@ from uuid import uuid4
 
 import pytest
 
-from castellan import (
+from castellan_mem import (
     AccessDenied,
     AccessRevoked,
     AuthorityPolicy,
@@ -31,9 +31,9 @@ from castellan import (
     remember,
     status,
 )
-from castellan._prefetch import _PrefetchSettings
-from castellan.embedding import Embedder, vec_to_literal
-from castellan.storage import _StorageContext
+from castellan_mem._prefetch import _PrefetchSettings
+from castellan_mem.embedding import Embedder, vec_to_literal
+from castellan_mem.storage import _StorageContext
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.provider import HermesLibrarianMemoryProvider
 from hermes_librarian.quantities import extract_quantities

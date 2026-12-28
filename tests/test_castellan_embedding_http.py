@@ -9,7 +9,7 @@ from __future__ import annotations
 import socket
 from pathlib import Path
 
-from castellan.embedding import get_shared_embedder
+from castellan_mem.embedding import get_shared_embedder
 
 REPO = Path(__file__).resolve().parents[1]
 

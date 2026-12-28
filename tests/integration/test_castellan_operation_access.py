@@ -6,9 +6,9 @@ from uuid import uuid4
 
 import pytest
 
-import castellan
-from castellan import AccessDenied, AuthorityPolicy, CastellanConfig, open_castellan
-from castellan.operations import OPERATIONS
+import castellan_mem
+from castellan_mem import AccessDenied, AuthorityPolicy, CastellanConfig, open_castellan
+from castellan_mem.operations import OPERATIONS
 
 pytestmark = pytest.mark.integration
 
@@ -81,7 +81,7 @@ async def test_every_registered_operation_refuses_without_its_permission(
         scope="memory",
     ) as handle:
         for operation in OPERATIONS:
-            function = getattr(castellan, ALIASES.get(operation, operation))
+            function = getattr(castellan_mem, ALIASES.get(operation, operation))
             with pytest.raises(AccessDenied):
                 await function(handle, caller, **_call_kwargs(operation))
 
@@ -105,7 +105,7 @@ async def test_every_registered_operation_allows_with_its_permission(
             owner=owner,
             scope="memory",
         ) as handle:
-            function = getattr(castellan, ALIASES.get(operation, operation))
+            function = getattr(castellan_mem, ALIASES.get(operation, operation))
             try:
                 await function(handle, caller, **_call_kwargs(operation))
             except AccessDenied:

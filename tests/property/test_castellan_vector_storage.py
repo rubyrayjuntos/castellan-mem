@@ -5,7 +5,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from castellan.storage import (
+from castellan_mem.storage import (
     assert_embedding_compatible,
     clamp_hnsw_ef_search,
     embedding_dim_of,

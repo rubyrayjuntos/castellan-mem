@@ -15,9 +15,9 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 
-from castellan import AuthorityPolicy, CastellanConfig, open_castellan
-from castellan.authority import AccessDenied, AccessRevoked
-from castellan.errors import (
+from castellan_mem import AuthorityPolicy, CastellanConfig, open_castellan
+from castellan_mem.authority import AccessDenied, AccessRevoked
+from castellan_mem.errors import (
     HandleClosed,
     InvalidRequest,
     SchemaNotReady,
@@ -142,7 +142,7 @@ async def test_denied_before_any_pool_attempt(isolated, monkeypatch, scenario) -
         principal = "admin"  # a label grants nothing
         caller = policy.issue_subject("admin-app")
     elif scenario == "forged_subject":
-        from castellan.authority import Subject
+        from castellan_mem.authority import Subject
 
         caller = object.__new__(Subject)
         object.__setattr__(caller, "subject_id", "app-one")
@@ -314,7 +314,7 @@ class Blocker:
             raise ImportError("legacy/host import blocked: " + name)
         return None
 sys.meta_path.insert(0, Blocker())
-from castellan import AuthorityPolicy, CastellanConfig, open_castellan
+from castellan_mem import AuthorityPolicy, CastellanConfig, open_castellan
 payload = json.load(sys.stdin)
 cfg = CastellanConfig.from_environment(
     {"CASTELLAN_PG_PASSWORD": payload.pop("password")}, **payload
