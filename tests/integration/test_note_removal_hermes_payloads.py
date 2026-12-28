@@ -160,7 +160,7 @@ class CoreDriver:
         self.policy = AuthorityPolicy()
         self.caller = self.policy.issue_subject("note-removal-test")
         self.policy.grant(self.caller, owner=owner, scope="memory",
-                          actions=("open", "mutate_memory"))
+                          actions=("open", "mutate_memory", "remove_memory"))
         self.owner = owner
         self._open = open_castellan
 

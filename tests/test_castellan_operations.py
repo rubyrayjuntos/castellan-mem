@@ -27,6 +27,7 @@ from castellan import (
     end_session,
     flush,
     get,
+    mutate_memory,
     pack_injection,
     prefetch,
     recall,
@@ -123,7 +124,21 @@ async def _remember(handle, caller, key="k1", text="Use PostgreSQL.", **kw):
     )
 
 
-# ---------------------------------------------------------------- remember
+async def test_remove_mutation_requires_distinct_permission() -> None:
+    store = FakeStore()
+    actions = [*ALL_ACTIONS, "mutate_memory"]
+    _policy, caller, _grant, handle = make_handle(store, actions=actions)
+
+    with pytest.raises(AccessDenied):
+        await mutate_memory(
+            handle,
+            caller,
+            action="remove",
+            target="note-1",
+            content="remove this note",
+        )
+
+
 
 async def test_remember_durable_with_provenance_metadata() -> None:
     store = FakeStore()
