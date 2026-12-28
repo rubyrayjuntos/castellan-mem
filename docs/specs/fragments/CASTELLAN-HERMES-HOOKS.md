@@ -74,9 +74,9 @@ migration contract in #389 and restore a user's prior provider on uninstall.
 ## Gaps that block parity claims
 
 - `queue_prefetch` has no proven public core queue equivalent.
-- `on_session_end` needs #387's per-session end operation distinct from core close.
+- **Package boundary:** #382 has approved the distribution name `castellan-mem` and import namespace `castellan_mem`; current `main` is still the pre-boundary `hermes-librarian` 1.9.0 artifact. The adapter's internal folder under the standalone package remains an implementation choice, but the published core namespace does not.
+- **Session end:** #387's `end_session` row is approved, but current `src/castellan` has no public `end_session` symbol. The adapter cannot implement this hook against a nonexistent public call.
 - Follow-up topic/session context and non-default settings remain decisions in #353.
-- #382 must provide the tested standalone `castellan-mem` / `castellan_mem` artifact.
 - Hermes 0.19.0 CI and the live Hermes 1.1.1 host require an explicit support matrix.
 - The adapter's final package path is still a decision; implementation must wait for it.
 
