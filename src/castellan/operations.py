@@ -1,4 +1,4 @@
-"""Castellan operations: v0.1 remember/status/recall/get/flush (D2, #313)
+"""Castellan operations: v0.1 remember/status/recall/get/flush/record_turn/end_session
 plus the HM-00B semantic ``prefetch`` operation (#324).
 
 ``open``/``close`` live in :mod:`castellan.lifecycle`; this module implements the
@@ -71,6 +71,7 @@ import asyncio
 import hashlib
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
@@ -83,7 +84,7 @@ from .lifecycle import CastellanHandle, _EmbedderUnavailable
 
 OPERATIONS: tuple[str, ...] = (
     "remember", "status", "recall", "get", "flush", "prefetch",
-    "record_turn", "mutate_memory", "inspect_audit",
+    "record_turn", "end_session", "mutate_memory", "inspect_audit",
     "delete_spans", "compact_concepts", "health", "verify",
     "search_memory", "get_memory", "expand_paths", "inspect_graph",
     "install_module", "set_module_enabled")
@@ -296,6 +297,34 @@ class RecordTurnResult:
             "status": self.status,
             "op_ids": list(self.op_ids),
             "filtered_roles": list(self.filtered_roles),
+        }
+        if self.reason is not None:
+            out["reason"] = self.reason
+        return out
+
+
+@dataclass(frozen=True)
+class EndSessionResult:
+    """Per-session boundary; the shared Castellan handle stays open."""
+
+    status: str  # complete | incomplete
+    session_id: str
+    drain_joined: bool = True
+    extraction_flushed: int = 0
+    work_jobs: int = 0
+    pending_writes: int = 0
+    timed_out: bool = False
+    reason: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        out = {
+            "status": self.status,
+            "session_id": self.session_id,
+            "drain_joined": self.drain_joined,
+            "extraction_flushed": self.extraction_flushed,
+            "work_jobs": self.work_jobs,
+            "pending_writes": self.pending_writes,
+            "timed_out": self.timed_out,
         }
         if self.reason is not None:
             out["reason"] = self.reason
@@ -1309,6 +1338,66 @@ async def record_turn(
     return RecordTurnResult(
         status=status, op_ids=tuple(op_ids),
         filtered_roles=tuple(filtered), reason=reason)
+
+
+async def end_session(
+    handle: CastellanHandle,
+    caller: Subject,
+    *,
+    session_id: str,
+    timeout_ms: int,
+) -> EndSessionResult:
+    """End one conversation without closing the shared Castellan handle.
+
+    The boundary drains the shared write queue, as required by HM-00B, then
+    asks the optional extraction engine to make this session's batches
+    claimable. A timeout is reported as incomplete and is safe to retry.
+    """
+    _authorize(handle, caller, "end_session")
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise InvalidRequest("session_id must be a nonblank string")
+    _positive_int("timeout_ms", timeout_ms)
+    deadline_s = timeout_ms / 1000.0
+    deadline = time.monotonic() + deadline_s
+    engine = handle._write_engine
+    if engine is None:
+        drain_joined = True
+        pending = 0
+    else:
+        result = await engine.drain(deadline_s)
+        drain_joined = bool(result.joined)
+        pending = int(result.pending)
+    flushed = 0
+    work_jobs = 0
+    timed_out = not drain_joined
+    reason = "timeout" if timed_out else None
+    extraction = handle._extraction_engine
+    remaining = max(0.0, deadline - time.monotonic())
+    if drain_joined and extraction is not None and remaining > 0:
+        try:
+            result = await asyncio.wait_for(
+                extraction.flush_session(handle.owner, session_id), remaining)
+            flushed = int(result.get("flushed", 0))
+            work_jobs = int(result.get("work_jobs", 0))
+        except asyncio.TimeoutError:
+            timed_out = True
+            reason = "timeout"
+        except Exception:
+            reason = "worker_failure"
+    elif drain_joined and extraction is not None:
+        timed_out = True
+        reason = "timeout"
+    complete = drain_joined and reason is None
+    return EndSessionResult(
+        status="complete" if complete else "incomplete",
+        session_id=session_id,
+        drain_joined=drain_joined,
+        extraction_flushed=flushed,
+        work_jobs=work_jobs,
+        pending_writes=pending,
+        timed_out=timed_out,
+        reason=reason,
+    )
 
 
 async def mutate_memory(
