@@ -306,6 +306,7 @@ def test_skipped_skill_source_does_not_claim_existing_skill(isolated_install, mo
     skill = home / "skills" / "hermes-librarian-setup"
 
     def export_without_skill(repo, sha, dest):
+        (dest / "pyproject.toml").write_text('[project]\ndependencies = []\n')
         package = dest / "src" / "hermes_librarian"
         package.mkdir(parents=True)
         (package / "__init__.py").write_text("")

@@ -1,0 +1,9 @@
+# Standalone core sdist: no Hermes adapter or installer trees.
+include setup.py hermes_build_info.py HERMES_PIN.json LICENSE
+recursive-include src/castellan_mem *.py
+recursive-include sql/migrations *.sql
+recursive-include modules *
+prune src/hermes_librarian
+prune src/hermes_memory
+prune tests
+global-exclude __pycache__ *.py[cod]

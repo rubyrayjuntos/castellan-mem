@@ -20,6 +20,77 @@ is moved to these names by `hermes-librarian-upgrade` (or by re-running the
 installer), after backing up `config.yaml`. The lifecycle harness accepts both
 sets of names, so the upgrade scenario can start from a pre-rename release.
 
+## v1.9.0 split-package transition (#382)
+
+The [approved #382 decision](https://github.com/rubyrayjuntos/hermes-librarian/issues/382#issuecomment-8162612337)
+keeps the existing Hermes provider and upgrade behavior while distributing
+`castellan-mem==1.9.0` separately from `hermes-librarian==1.9.0`. The adapter
+pins the core by version, not by a direct URL. This is packaging only: no new
+adapter cutover, memory algorithm, schema, database target or profile policy.
+**Live installation/upgrading remains behind Ray's reserved yes.** These
+instructions are not permission to change a live install, profile or database,
+and local artifact checks are not live acceptance or publication approval.
+
+### First upgrade from a pre-split installation
+
+The old installed CLI cannot build its new companion. Bootstrap the core
+artifact **before** invoking the existing, unchanged `hermes-librarian-upgrade`.
+Use a clean approved commit; do not build from a dirty checkout. In the CLI's
+active virtual environment, stage and build outside the checkout:
+
+```bash
+# PIN is an approved full commit SHA; all paths below are disposable staging paths.
+PIN='<approved-full-commit-sha>'
+EXPORT=$(mktemp -d "${TMPDIR:-/tmp}/librarian-pin.XXXXXX")
+STAGING=$(mktemp -d "${TMPDIR:-/tmp}/castellan-stage.XXXXXX")
+git archive "$PIN" | tar -x -C "$EXPORT"
+printf '{"sha":"%s","ref":"%s"}\n' "$PIN" "$PIN" > "$EXPORT/HERMES_PIN.json"
+python "$EXPORT/packaging/build_core.py" --output "$STAGING/core"
+python -m pip wheel --no-deps --wheel-dir "$STAGING/wheels" "$STAGING/core"
+python -m pip wheel --no-deps --wheel-dir "$STAGING/wheels" "$EXPORT"
+# Only after Ray's explicit live approval, in the existing CLI environment:
+python -m pip install "$STAGING"/wheels/castellan_mem-1.9.0-*.whl \
+  "$STAGING"/wheels/hermes_librarian-1.9.0-*.whl
+hermes-librarian-upgrade --yes
+```
+
+The two local artifacts participate in one pip resolution: core is not fetched
+from an index, and dependencies such as fastembed are still resolved normally.
+Build isolation may fetch build tooling; this is not a wholly offline install.
+Keep **both wheels** at their original paths until upgrade completes, including
+the dedicated-venv step. A bundled install reuses the installed core's local
+`direct_url.json` wheel location; if unavailable, explicitly pass
+`hermes-librarian-upgrade --yes --core-wheel /retained/castellan_mem-1.9.0-py3-none-any.whl`.
+Deleted, wrong-name and wrong-version core artifacts are refused. Do not use
+`--no-deps` for the actual installation. Do not remove the staging directory
+until the installer and its verification have finished.
+
+### Subsequent installs and upgrades
+
+The split-aware installer in a Git checkout resolves `--ref` (default
+`origin/main`) and exports that commit. For a split pin it stages the core
+outside that export using **the exported** `packaging/build_core.py`, builds a
+local companion wheel, and supplies it alongside the pinned adapter to pip in
+both the CLI environment and the dedicated Librarian environment. Neither core
+source nor metadata is taken from the dirty working tree. Temporary staging is
+cleaned up; installed version stamps still identify the selected SHA. An older
+monolithic pin needs no companion and retains its existing path.
+
+For installation **from release wheels**, first install both matching local
+wheels together as above, then run `hermes-librarian-install --yes` (or the
+unchanged upgrade command). There is no Git checkout requirement for this path;
+`--ref` remains checkout-only. Retain both release wheels, or supply
+`--core-wheel` explicitly for the core. A checkout deliberately rejects
+`--core-wheel` so it cannot substitute another artifact for its pinned export.
+The wheel override checks distribution name and version, not publisher trust:
+use approved artifacts from the same approved build.
+
+Focused proof: `tests/test_install_split.py` covers exact pins, local artifact
+selection/refusal, external staging, build failure, companion propagation into
+both pip contexts, and bundled preflight before home writes. Existing installer
+and wheel-path tests remain required. These focused checks do not claim a full
+Docker lifecycle or live Hermes recall run.
+
 ## What a user runs
 
 The supported path (README "Quick start", `skills/hermes-librarian-setup/SKILL.md`):
