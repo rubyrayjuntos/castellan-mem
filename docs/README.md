@@ -90,14 +90,14 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 |---|---|
 | [Vision](#vision) | 3 |
 | [Roadmap and release criteria](#roadmap-and-release-criteria) | 2 |
-| [Governance and decision records](#governance-and-decision-records) | 37 |
+| [Governance and decision records](#governance-and-decision-records) | 38 |
 | [Feature specs](#feature-specs) | 17 |
 | [Implementation specs](#implementation-specs) | 17 |
 | [User guides](#user-guides) | 14 |
 | [Results and evidence](#results-and-evidence) | 44 |
 | [Standard repository files](#standard-repository-files) | 6 |
 | [Archive](#archive) | 44 |
-| Total | 184 |
+| Total | 185 |
 
 ### Vision
 
@@ -152,6 +152,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Decision record template](decisions/TEMPLATE.md) | Project governance | current |
 | [Community triage and repository maintenance](ops/community-triage.md) | Project governance | current |
 | [Pull request types and validation](ops/pr-validation.md) | Project governance | current |
+| [Sprint AD planned PR-to-tier matrix](ops/sprint-ad-pr-tiers.md) | Project governance | current |
 | [Specification index (generated from spec fragments)](specs/INDEX.md) | Project governance | current |
 | [Spec fragments](specs/fragments/README.md) | Project governance | current |
 | [Spec fragment template](specs/fragments/TEMPLATE.md) | Project governance | current |
