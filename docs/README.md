@@ -91,13 +91,13 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Vision](#vision) | 3 |
 | [Roadmap and release criteria](#roadmap-and-release-criteria) | 2 |
 | [Governance and decision records](#governance-and-decision-records) | 37 |
-| [Feature specs](#feature-specs) | 15 |
-| [Implementation specs](#implementation-specs) | 16 |
+| [Feature specs](#feature-specs) | 17 |
+| [Implementation specs](#implementation-specs) | 17 |
 | [User guides](#user-guides) | 14 |
-| [Results and evidence](#results-and-evidence) | 40 |
+| [Results and evidence](#results-and-evidence) | 43 |
 | [Standard repository files](#standard-repository-files) | 6 |
 | [Archive](#archive) | 44 |
-| Total | 177 |
+| Total | 183 |
 
 ### Vision
 
@@ -160,6 +160,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 
 | Document | Piece | State |
 |---|---|---|
+| [Castellan to Hermes MemoryProvider hook map](specs/fragments/CASTELLAN-HERMES-HOOKS.md) | Hermes adapter | current |
 | [Hermes adapter and the single installer](specs/fragments/CASTELLAN-INTERFACES.md) | Hermes adapter | current |
 | [Independent API contract derived from capabilities](specs/fragments/HM-00B.md) | API | current |
 | [Memory core contract, version 0.1](specs/memory-core/v0.1/README.md) | API | current |
@@ -169,6 +170,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Module manifest contract](superpowers/specs/2026-12-04-module-manifest-contract.md) | Inspection | current |
 | [Core package, database ownership, access and release files](specs/fragments/CASTELLAN-PACKAGE.md) | Packaging and release | current |
 | [Temporal signal, lexical retrieval, and supersession: design](superpowers/specs/2026-12-03-temporal-lexical-retrieval-design.md) | Retrieve | current |
+| [HEAMS adapter and evidence-qualified stewardship comparison](specs/HEAMS_STEWARDSHIP_COMPARISON.md) | Stewardship | current |
 | [Stewardship metrics schema, version 1](specs/STEWARDSHIP_METRICS.md) | Stewardship | current |
 | [Hermes tool-call identity contract (verified against hermes-agent)](hermes-tool-call-identity-contract.md) | Transform | current |
 | [Memory lifecycle and graph layer: design](superpowers/specs/2026-11-14-graph-layer-design.md) | Transform | current |
@@ -193,6 +195,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Question-type routing: design](superpowers/specs/2026-12-13-question-type-routing-design.md) | Retrieve | current |
 | [Reranked deeper pool (2026-12-15): candidate check, rule fixed before the run](superpowers/specs/2026-12-15-rerank-deeper-pool-design.md) | Retrieve | current |
 | [Apache AGE quirks and workarounds](age-quirks.md) | Save | current |
+| [HEAMS stewardship comparison implementation plan](superpowers/plans/2026-12-15-heams-stewardship-comparison.md) | Stewardship | current |
 | [Graph Layer Phase 1 implementation plan](superpowers/plans/2026-11-14-graph-layer-phase1.md) | Transform | current |
 | [Graph Layer Phase 2 implementation plan](superpowers/plans/2026-11-14-graph-layer-phase2.md) | Transform | current |
 | [Conversation manifold: design](superpowers/specs/2026-09-03-conversation-manifold-design.md) | Transform | current |
@@ -225,6 +228,9 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Model-enqueue bug fix and batch-size diagnostics (2026-11-18)](evals/2026-11-18-enqueue-fix-and-model-diagnostics.md) | Evaluation | current |
 | [Extraction model bake-off (2026-11-18)](evals/2026-11-18-spec3-bakeoff.md) | Evaluation | current |
 | [Conformance evidence (2026-12-19) \[D2, PR #332\]](evals/2026-12-19-d2-conformance-evidence.md) | Evaluation | current |
+| [Pane interaction mapping — spec sections 1–3 vs Graph Explorer](evals/2026-12-19-pane-interaction-mapping.md) | Evaluation | current |
+| [Ranking paths audit — Deliverable 261](evals/2026-12-19-ranking-paths-audit.md) | Evaluation | current |
+| [Sprint 1 evidence preparation](evals/2026-12-19-sprint1-evidence-prep.md) | Evaluation | current |
 | [Drift classification for v1.8.0 \[D1, #312/#319/#321\]](evals/2026-12-19-v180-drift-classification.md) | Evaluation | current |
 | [Accessibility and efficiency](evals/accessibility-and-efficiency.md) | Evaluation | current |
 | [Evaluating memory as a trustworthy guardian](evals/guardian-baselines.md) | Evaluation | current |

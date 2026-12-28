@@ -82,10 +82,11 @@ hermes_memory = ["*"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-addopts = "-m 'not integration'"
+addopts = "-m 'not integration and not hermes_contract'"
 markers = [
     "property: pure-function Hypothesis property tests (P1-P8)",
     "integration: DB-backed tests requiring docker / a live compose stack",
+    "hermes_contract: requires the exact installed Hermes Agent contract version",
 ]
 
 [tool.ruff]

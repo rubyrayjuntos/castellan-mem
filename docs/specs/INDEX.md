@@ -12,6 +12,7 @@ evidence. See ADR-005 and GOVERNANCE.md.
 
 ## K3 · Knowledge continuity
 
+- [CASTELLAN-HERMES-HOOKS](fragments/CASTELLAN-HERMES-HOOKS.md) — Castellan to Hermes MemoryProvider hook map (proposed, V1)
 - [CASTELLAN-INTERFACES](fragments/CASTELLAN-INTERFACES.md) — Hermes adapter and the single installer (proposed, V1)
 - [CASTELLAN-NAMES](fragments/CASTELLAN-NAMES.md) — Moving product names without losing data (proposed, V1)
 
@@ -25,6 +26,7 @@ evidence. See ADR-005 and GOVERNANCE.md.
 | Vision | KPI | Spec | Status | Issues | Release rows |
 |---|---|---|---|---|---|
 | V3 | K6 · Provenance | [CASTELLAN-EVALUATION](fragments/CASTELLAN-EVALUATION.md) | proposed | 381, 378, 388 | BETA-01, BETA-07 |
+| V1 | K3 · Knowledge continuity | [CASTELLAN-HERMES-HOOKS](fragments/CASTELLAN-HERMES-HOOKS.md) | proposed | 353, 423 | BETA-04 |
 | V1 | K3 · Knowledge continuity | [CASTELLAN-INTERFACES](fragments/CASTELLAN-INTERFACES.md) | proposed | 353, 383, 387 | BETA-04, BETA-05 |
 | V1 | K3 · Knowledge continuity | [CASTELLAN-NAMES](fragments/CASTELLAN-NAMES.md) | proposed | 389, 378 | BETA-06 |
 | V1 | K1 · Application independence | [CASTELLAN-PACKAGE](fragments/CASTELLAN-PACKAGE.md) | proposed | 382, 378, 353, 383 | BETA-03, BETA-08 |
