@@ -94,10 +94,10 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Feature specs](#feature-specs) | 17 |
 | [Implementation specs](#implementation-specs) | 17 |
 | [User guides](#user-guides) | 14 |
-| [Results and evidence](#results-and-evidence) | 43 |
+| [Results and evidence](#results-and-evidence) | 44 |
 | [Standard repository files](#standard-repository-files) | 6 |
 | [Archive](#archive) | 44 |
-| Total | 183 |
+| Total | 184 |
 
 ### Vision
 
@@ -195,7 +195,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Question-type routing: design](superpowers/specs/2026-12-13-question-type-routing-design.md) | Retrieve | current |
 | [Reranked deeper pool (2026-12-15): candidate check, rule fixed before the run](superpowers/specs/2026-12-15-rerank-deeper-pool-design.md) | Retrieve | current |
 | [Apache AGE quirks and workarounds](age-quirks.md) | Save | current |
-| [HEAMS stewardship comparison implementation plan](superpowers/plans/2026-12-15-heams-stewardship-comparison.md) | Stewardship | current |
+| [HEAMS Stewardship Comparison Implementation Plan](superpowers/plans/2026-12-15-heams-stewardship-comparison.md) | Stewardship | current |
 | [Graph Layer Phase 1 implementation plan](superpowers/plans/2026-11-14-graph-layer-phase1.md) | Transform | current |
 | [Graph Layer Phase 2 implementation plan](superpowers/plans/2026-11-14-graph-layer-phase2.md) | Transform | current |
 | [Conversation manifold: design](superpowers/specs/2026-09-03-conversation-manifold-design.md) | Transform | current |
@@ -228,9 +228,9 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Model-enqueue bug fix and batch-size diagnostics (2026-11-18)](evals/2026-11-18-enqueue-fix-and-model-diagnostics.md) | Evaluation | current |
 | [Extraction model bake-off (2026-11-18)](evals/2026-11-18-spec3-bakeoff.md) | Evaluation | current |
 | [Conformance evidence (2026-12-19) \[D2, PR #332\]](evals/2026-12-19-d2-conformance-evidence.md) | Evaluation | current |
-| [Pane interaction mapping — spec sections 1–3 vs Graph Explorer](evals/2026-12-19-pane-interaction-mapping.md) | Evaluation | current |
-| [Ranking paths audit — Deliverable 261](evals/2026-12-19-ranking-paths-audit.md) | Evaluation | current |
-| [Sprint 1 evidence preparation](evals/2026-12-19-sprint1-evidence-prep.md) | Evaluation | current |
+| [Pane interaction mapping — spec §§1–3 vs Graph Explorer](evals/2026-12-19-pane-interaction-mapping.md) | Evaluation | current |
+| [Ranking paths audit — Deliverable #261 (Tasks #277–#280)](evals/2026-12-19-ranking-paths-audit.md) | Evaluation | current |
+| [Sprint 1 evidence prep — Deliverables #258 (D-MVP-8) and #259 (OC-MVP-3)](evals/2026-12-19-sprint1-evidence-prep.md) | Evaluation | current |
 | [Drift classification for v1.8.0 \[D1, #312/#319/#321\]](evals/2026-12-19-v180-drift-classification.md) | Evaluation | current |
 | [Accessibility and efficiency](evals/accessibility-and-efficiency.md) | Evaluation | current |
 | [Evaluating memory as a trustworthy guardian](evals/guardian-baselines.md) | Evaluation | current |
@@ -251,6 +251,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Install and uninstall: test plan, automation and findings](ops/install-lifecycle.md) | Installer | current |
 | [Test fixture: adversarial content](../tests/fixtures/sample_repo/docs/adversarial.md) | Tests | current |
 | [Test fixture: architecture](../tests/fixtures/sample_repo/docs/architecture.md) | Tests | current |
+| [Sprint AD readiness check: commits, protected files, safe test commands (#392)](reports/sprint-ad-readiness.md) | Whole project | current |
 | [Launch posts index](../launch/README.md) | Whole project | current |
 | [Launch post: awesome list entry](../launch/awesome-hermes-agent.md) | Whole project | current |
 | [Launch post: bluesky](../launch/bluesky.md) | Whole project | current |
