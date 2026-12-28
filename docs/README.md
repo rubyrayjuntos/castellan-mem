@@ -91,13 +91,13 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Vision](#vision) | 3 |
 | [Roadmap and release criteria](#roadmap-and-release-criteria) | 2 |
 | [Governance and decision records](#governance-and-decision-records) | 37 |
-| [Feature specs](#feature-specs) | 16 |
+| [Feature specs](#feature-specs) | 17 |
 | [Implementation specs](#implementation-specs) | 17 |
 | [User guides](#user-guides) | 14 |
 | [Results and evidence](#results-and-evidence) | 44 |
 | [Standard repository files](#standard-repository-files) | 6 |
 | [Archive](#archive) | 44 |
-| Total | 183 |
+| Total | 184 |
 
 ### Vision
 
@@ -160,6 +160,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 
 | Document | Piece | State |
 |---|---|---|
+| [Castellan to Hermes MemoryProvider hook map](specs/fragments/CASTELLAN-HERMES-HOOKS.md) | Hermes adapter | current |
 | [Hermes adapter and the single installer](specs/fragments/CASTELLAN-INTERFACES.md) | Hermes adapter | current |
 | [Independent API contract derived from capabilities](specs/fragments/HM-00B.md) | API | current |
 | [Memory core contract, version 0.1](specs/memory-core/v0.1/README.md) | API | current |
