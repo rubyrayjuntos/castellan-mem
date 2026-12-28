@@ -611,3 +611,27 @@ async def test_end_session_requires_its_own_permission() -> None:
     _p, caller, _g, handle = make_handle(store, actions=actions)
     with pytest.raises(AccessDenied):
         await end_session(handle, caller, session_id="session-1", timeout_ms=1000)
+
+
+async def test_end_session_worker_failure_is_incomplete_not_a_timeout() -> None:
+    store = FakeStore()
+    _p, caller, _g, handle = make_handle(store)
+
+    class Drain:
+        async def drain(self, deadline_s):
+            return type("DrainResult", (), {"joined": True, "pending": 0})()
+
+    class BrokenExtraction:
+        async def flush_session(self, owner, session_id):
+            raise RuntimeError("worker failed")
+
+    handle._write_engine = Drain()
+    handle._extraction_engine = BrokenExtraction()
+    result = await end_session(
+        handle, caller, session_id="session-1", timeout_ms=1000)
+
+    assert result.status == "incomplete"
+    assert not result.timed_out
+    assert result.reason == "worker_failure"
+    assert result.to_dict()["reason"] == "worker_failure"
+    assert handle.is_open

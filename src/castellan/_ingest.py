@@ -209,6 +209,7 @@ class WriteEngine:
         self._write_queue: Optional[asyncio.Queue] = None
         self._drain_task: Optional[asyncio.Task] = None
         self._outbox_task: Optional[asyncio.Task] = None
+        self._inflight = 0
         self._dropped_writes = 0
         self._outbox_owner = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         self._last_turn_id: Dict[str, int] = {}
@@ -228,7 +229,7 @@ class WriteEngine:
 
     @property
     def pending(self) -> int:
-        return self._write_queue.qsize() if self._write_queue is not None else 0
+        return (self._write_queue.qsize() if self._write_queue is not None else 0) + self._inflight
 
     async def start(self) -> None:
         if self._write_queue is None:
@@ -389,6 +390,7 @@ class WriteEngine:
             if item is None:
                 q.task_done()  # the sentinel is bookkeeping too; leave no unfinished task
                 break
+            self._inflight += 1
             try:
                 await self._awrite_item(item)
                 await self._settle_outbox(item)
@@ -409,6 +411,7 @@ class WriteEngine:
                     item["_ledger_failed"] = True
                 logger.warning("write item failed", exc_info=True)
             finally:
+                self._inflight -= 1
                 q.task_done()
 
     async def _awrite_item(self, item: dict) -> None:

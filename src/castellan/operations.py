@@ -314,9 +314,10 @@ class EndSessionResult:
     work_jobs: int = 0
     pending_writes: int = 0
     timed_out: bool = False
+    reason: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out = {
             "status": self.status,
             "session_id": self.session_id,
             "drain_joined": self.drain_joined,
@@ -325,6 +326,9 @@ class EndSessionResult:
             "pending_writes": self.pending_writes,
             "timed_out": self.timed_out,
         }
+        if self.reason is not None:
+            out["reason"] = self.reason
+        return out
 
 
 @dataclass(frozen=True)
@@ -1366,6 +1370,7 @@ async def end_session(
     flushed = 0
     work_jobs = 0
     timed_out = not drain_joined
+    reason = "timeout" if timed_out else None
     extraction = handle._extraction_engine
     remaining = max(0.0, deadline - time.monotonic())
     if drain_joined and extraction is not None and remaining > 0:
@@ -1374,13 +1379,15 @@ async def end_session(
                 extraction.flush_session(handle.owner, session_id), remaining)
             flushed = int(result.get("flushed", 0))
             work_jobs = int(result.get("work_jobs", 0))
-        except Exception:
-            # The boundary is deliberately non-raising for worker failures;
-            # callers receive an incomplete result rather than false success.
+        except asyncio.TimeoutError:
             timed_out = True
+            reason = "timeout"
+        except Exception:
+            reason = "worker_failure"
     elif drain_joined and extraction is not None:
         timed_out = True
-    complete = drain_joined and not timed_out
+        reason = "timeout"
+    complete = drain_joined and reason is None
     return EndSessionResult(
         status="complete" if complete else "incomplete",
         session_id=session_id,
@@ -1389,6 +1396,7 @@ async def end_session(
         work_jobs=work_jobs,
         pending_writes=pending,
         timed_out=timed_out,
+        reason=reason,
     )
 
 
