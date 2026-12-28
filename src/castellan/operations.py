@@ -1416,7 +1416,7 @@ async def mutate_memory(
     Same admission semantics as :func:`record_turn`; target/action
     gating and taxonomy defaults are legacy-exact. Owner from handle.
     """
-    _authorize(handle, caller, "mutate_memory")
+    _authorize(handle, caller, "remove_memory" if action == "remove" else "mutate_memory")
     item = build_memory_item(
         handle.owner, session_id, action, target, content or "", metadata)
     if item is None:
