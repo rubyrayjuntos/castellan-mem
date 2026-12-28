@@ -173,9 +173,13 @@ async def test_end_session_repeat_is_idempotent_against_real_database(
             caller,
             session_id=session_id,
             user_content="The repeat boundary must not duplicate durable work.",
-            assistant_content="The repeat boundary is safe to retry.",
+            assistant_content=(
+                "The repeat boundary is safe to retry without duplicating durable work."
+            ),
         )
         assert turn.status == "admitted"
+        assert turn.filtered_roles == ()
+        assert len(turn.op_ids) == 2
         first = await end_session(handle, caller, session_id=session_id, timeout_ms=10_000)
         second = await end_session(handle, caller, session_id=session_id, timeout_ms=10_000)
         assert first == second
