@@ -24,6 +24,7 @@ EXPECTED_CORE_SYMBOLS = (
     "open_castellan",
     "prefetch",
     "record_turn",
+    "end_session",
     "mutate_memory",
     "search_memory",
     "get_memory",

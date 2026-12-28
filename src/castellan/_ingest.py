@@ -259,6 +259,25 @@ class WriteEngine:
             return DrainResult(joined=False, dropped_writes=self._dropped_writes,
                                pending=self.pending)
 
+    async def drain(self, deadline_s: float = SHUTDOWN_DRAIN_S) -> DrainResult:
+        """Wait for admitted writes without stopping the shared worker.
+
+        Session end uses this boundary; ``stop`` remains reserved for closing
+        the entire Castellan handle. The queue can therefore continue serving
+        another conversation immediately after this call returns.
+        """
+        q = self._write_queue
+        if q is None or self._drain_task is None or self._drain_task.done():
+            return DrainResult(joined=True, dropped_writes=self._dropped_writes,
+                               pending=self.pending)
+        try:
+            await asyncio.wait_for(asyncio.shield(q.join()), deadline_s)
+            return DrainResult(joined=True, dropped_writes=self._dropped_writes,
+                               pending=self.pending)
+        except asyncio.TimeoutError:
+            return DrainResult(joined=False, dropped_writes=self._dropped_writes,
+                               pending=self.pending)
+
     async def enqueue(self, item: dict, *, admitted: bool = True) -> AdmissionResult:
         """Durable admission: outbox-first, then queue (legacy _enqueue_write).
 

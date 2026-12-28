@@ -19,10 +19,12 @@ from castellan import (
     AuthorityPolicy,
     CastellanConfig,
     ConfigError,
+    EndSessionResult,
     EvidenceResult,
     HandleClosed,
     InvalidRequest,
     SecretStr,
+    end_session,
     flush,
     get,
     pack_injection,
@@ -36,7 +38,8 @@ from castellan import (
 from castellan.lifecycle import CastellanHandle
 from castellan.packing import DEFAULT_FULL_SPAN_CAP, DEFAULT_SPAN_CHARS
 
-ALL_ACTIONS = ["open", "remember", "status", "recall", "get", "flush", "prefetch"]
+ALL_ACTIONS = ["open", "remember", "status", "recall", "get", "flush",
+              "prefetch", "end_session"]
 AT = "2026-12-16T12:00:00Z"
 
 
@@ -550,3 +553,61 @@ async def test_remember_embed_failure_commits_unindexed_honestly() -> None:
     assert store.rows[("owner-a", "notes", "k1")]["has_embedding"] is False
     resolved = await status(handle, caller, receipt=written.receipt)
     assert resolved.retrieval == "available"
+
+
+async def test_end_session_drains_but_keeps_shared_handle_open() -> None:
+    store = FakeStore()
+    _p, caller, _g, handle = make_handle(store)
+
+    class Drain:
+        async def drain(self, deadline_s):
+            return type("DrainResult", (), {"joined": True, "pending": 0})()
+
+    class Extraction:
+        async def flush_session(self, owner, session_id):
+            assert owner == "owner-a"
+            assert session_id == "session-1"
+            return {"flushed": 2, "work_jobs": 1}
+
+    handle._write_engine = Drain()
+    handle._extraction_engine = Extraction()
+    result = await end_session(
+        handle, caller, session_id="session-1", timeout_ms=1000)
+
+    assert isinstance(result, EndSessionResult)
+    assert result.to_dict() == {
+        "status": "complete",
+        "session_id": "session-1",
+        "drain_joined": True,
+        "extraction_flushed": 2,
+        "work_jobs": 1,
+        "pending_writes": 0,
+        "timed_out": False,
+    }
+    assert handle.is_open
+
+
+async def test_end_session_timeout_is_incomplete_and_retryable() -> None:
+    store = FakeStore()
+    _p, caller, _g, handle = make_handle(store)
+
+    class Drain:
+        async def drain(self, deadline_s):
+            return type("DrainResult", (), {"joined": False, "pending": 3})()
+
+    handle._write_engine = Drain()
+    result = await end_session(
+        handle, caller, session_id="session-1", timeout_ms=1)
+
+    assert result.status == "incomplete"
+    assert result.pending_writes == 3
+    assert result.timed_out
+    assert handle.is_open
+
+
+async def test_end_session_requires_its_own_permission() -> None:
+    store = FakeStore()
+    actions = ["open", "remember"]
+    _p, caller, _g, handle = make_handle(store, actions=actions)
+    with pytest.raises(AccessDenied):
+        await end_session(handle, caller, session_id="session-1", timeout_ms=1000)
