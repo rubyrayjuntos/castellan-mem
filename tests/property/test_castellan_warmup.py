@@ -7,9 +7,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from castellan.authority import AccessDenied, AuthorityPolicy
-from castellan.config import SecretStr
-from castellan.warmup import DB_INIT_TIMEOUT_S, EMBED_WARMUP_JOIN_S, _WarmupSettings
+from castellan_mem.authority import AccessDenied, AuthorityPolicy
+from castellan_mem.config import SecretStr
+from castellan_mem.warmup import DB_INIT_TIMEOUT_S, EMBED_WARMUP_JOIN_S, _WarmupSettings
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.provider import EMBED_WARMUP_JOIN_S as LEGACY_JOIN_S
 

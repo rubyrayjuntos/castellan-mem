@@ -15,9 +15,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import _ingest as core
-from castellan import _turn_filter as core_filter
-from castellan._write_outcome import DRAIN_STATUSES
+from castellan_mem import _ingest as core
+from castellan_mem import _turn_filter as core_filter
+from castellan_mem._write_outcome import DRAIN_STATUSES
 from hermes_librarian import turn_filter as legacy_filter
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.provider import HermesLibrarianMemoryProvider

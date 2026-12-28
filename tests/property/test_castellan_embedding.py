@@ -6,7 +6,7 @@ import asyncio
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan.embedding import LOCAL_MODEL_ID, Embedder, get_shared_embedder
+from castellan_mem.embedding import LOCAL_MODEL_ID, Embedder, get_shared_embedder
 
 URLS = st.sampled_from([None, "", "local", " FASTEMBED ", "inprocess", "-"])
 MODELS = st.sampled_from(["", "nomic-embed-text", "nomic-embed-text:latest",

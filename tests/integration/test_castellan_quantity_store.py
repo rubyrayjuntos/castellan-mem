@@ -22,9 +22,9 @@ from uuid import uuid4
 
 import pytest
 
-from castellan import _quantities as core_q
-from castellan.embedding import Embedder, vec_to_literal
-from castellan.storage import _StorageContext
+from castellan_mem import _quantities as core_q
+from castellan_mem.embedding import Embedder, vec_to_literal
+from castellan_mem.storage import _StorageContext
 from hermes_librarian import quantities as legacy_q
 from hermes_librarian.quantities import extract_quantities
 from hermes_librarian.store import Store

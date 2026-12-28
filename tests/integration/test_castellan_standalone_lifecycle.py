@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import pytest
 
-from castellan import (
+from castellan_mem import (
     AuthorityPolicy,
     CastellanConfig,
     open_castellan,
@@ -24,7 +24,7 @@ from castellan import (
     record_turn,
     search_memory,
 )
-from castellan.embedding import warm_local_embedder
+from castellan_mem.embedding import warm_local_embedder
 
 pytestmark = pytest.mark.integration
 

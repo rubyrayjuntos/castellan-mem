@@ -5,8 +5,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import AccessDenied, AuthorityPolicy
-from castellan.operations import OPERATIONS
+from castellan_mem import AccessDenied, AuthorityPolicy
+from castellan_mem.operations import OPERATIONS
 
 OPERATION_CASES = st.tuples(st.sampled_from(OPERATIONS), st.booleans(), st.integers())
 

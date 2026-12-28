@@ -3,7 +3,7 @@
 The HM-00D.1 frozen fixtures (``tests/characterization/fixtures/``)
 pin the legacy renderer's bytes. The characterization tests exercise
 the legacy function directly; this module proves the *public core API*
-surface (``castellan.packing.pack_injection``) reproduces those exact
+surface (``castellan_mem.packing.pack_injection``) reproduces those exact
 bytes for the frozen fixture set, and matches the legacy renderer
 argument-for-argument on both the characterization argument set and
 the production argument set (8x400, token budget 1200).
@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from castellan.packing import pack_injection
+from castellan_mem.packing import pack_injection
 from hermes_librarian.provider_helpers import format_span_injection
 
 FIXTURES = Path(__file__).parent / "characterization" / "fixtures"

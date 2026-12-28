@@ -7,7 +7,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import AccessDenied, AuthorityPolicy, CastellanHandle, mutate_memory
+from castellan_mem import AccessDenied, AuthorityPolicy, CastellanHandle, mutate_memory
 
 
 class Store:

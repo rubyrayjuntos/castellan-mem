@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-import castellan
+import castellan_mem
 
 pytestmark = pytest.mark.hermes_contract
 
@@ -73,7 +73,7 @@ def test_hook_map_matches_installed_hermes_contract() -> None:
 
 def test_hook_map_names_public_castellan_symbols() -> None:
     """The adapter map names only public operations that the core exports."""
-    exported = set(getattr(castellan, "__all__", ()))
+    exported = set(getattr(castellan_mem, "__all__", ()))
     missing = [name for name in EXPECTED_CORE_SYMBOLS if name not in exported]
     assert not missing, f"public Castellan symbols missing from __all__: {missing}"
 

@@ -9,7 +9,7 @@ Historical HM-00C slice, not a current implementation inventory. Current main at
 
 The original slice did not claim conformance to the seven-operation draft. At the recorded slice SHA it implemented no `remember`, `status`, `recall`, `get`, `flush` or memory operation, and advertises no capabilities. The only protected call on that historical handle was `revalidate`, a lifecycle probe.
 
-## Public interface (`castellan`)
+## Public interface (`castellan_mem`)
 
 ```python
 policy = AuthorityPolicy()                       # trusted host object, one per process
@@ -34,7 +34,7 @@ async with open_castellan(config=config, policy=policy, caller=caller, version="
 | `CastellanHandle` | Opaque. Exposes `version`, `principal`, `owner`, `scope`, `is_open`, `revalidate(caller)`. |
 | `REQUIRED_MIGRATION_VERSIONS` | Explicit required schema set (V1–V29 at historical slice; V30 on audited main). |
 
-Errors (`castellan.errors`): `InvalidRequest`, `UnsupportedVersion`, `ConfigError`, `AccessDenied`, `AccessRevoked(AccessDenied)`, `HandleClosed`, `StorageUnavailable`, `SchemaNotReady`. Messages are fixed text and carry no credential, DSN or raw driver message.
+Errors (`castellan_mem.errors`): `InvalidRequest`, `UnsupportedVersion`, `ConfigError`, `AccessDenied`, `AccessRevoked(AccessDenied)`, `HandleClosed`, `StorageUnavailable`, `SchemaNotReady`. Messages are fixed text and carry no credential, DSN or raw driver message.
 
 ## Decisions
 

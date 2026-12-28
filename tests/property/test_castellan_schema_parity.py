@@ -9,8 +9,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan.schema import REQUIRED_MIGRATION_VERSIONS, missing_required
-from castellan.storage import clamp_hnsw_ef_search, validate_graph_name
+from castellan_mem.schema import REQUIRED_MIGRATION_VERSIONS, missing_required
+from castellan_mem.storage import clamp_hnsw_ef_search, validate_graph_name
 from hermes_librarian.age_cypher import validate_graph_name as legacy_validate_graph_name
 from hermes_librarian.schema_guard import (
     CONSUMER_HEAD_VERSIONS,

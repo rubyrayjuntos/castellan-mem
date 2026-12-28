@@ -5,7 +5,7 @@ import asyncio
 
 import pytest
 
-from castellan._ingest import WriteEngine
+from castellan_mem._ingest import WriteEngine
 
 
 class _Embedder:

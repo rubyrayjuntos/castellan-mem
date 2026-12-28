@@ -14,7 +14,7 @@ at-least-once delivery with idempotent sinks (op_id conflict, 10-minute
 dedupe window, fenced settle) -- no exactly-once claim. Content is never
 logged. Quantity extraction is not here (PR 4a publish hook). Private
 service; public binding is ``record_turn``/``mutate_memory`` in
-:mod:`castellan.operations`.
+:mod:`castellan_mem.operations`.
 """
 from __future__ import annotations
 

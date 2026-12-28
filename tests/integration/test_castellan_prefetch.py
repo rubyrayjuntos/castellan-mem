@@ -22,9 +22,9 @@ from uuid import uuid4
 
 import pytest
 
-from castellan._prefetch import _PrefetchSettings, prefetch_core
-from castellan.embedding import Embedder, vec_to_literal
-from castellan.storage import _StorageContext
+from castellan_mem._prefetch import _PrefetchSettings, prefetch_core
+from castellan_mem.embedding import Embedder, vec_to_literal
+from castellan_mem.storage import _StorageContext
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.provider import HermesLibrarianMemoryProvider
 from hermes_librarian.quantities import extract_quantities

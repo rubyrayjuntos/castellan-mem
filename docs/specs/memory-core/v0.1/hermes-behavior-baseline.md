@@ -78,7 +78,7 @@ Evidence paths are relative to the repository root. "Test" refers to the module 
 
 The core contract and the Hermes adapter answer different questions, and this baseline keeps them separate.
 
-- **Core operational semantics** (independent contract): `docs/specs/memory-core/v0.1/README.md` line 76: "Empty means a completed search found no eligible matches. A failed search returns unavailable." Line 56: "An unavailable store returns an error, never evidence of absence." `exchange.schema.json` enumerates both `empty` and `unavailable`. `src/castellan/errors.py` defines `StorageUnavailable`.
+- **Core operational semantics** (independent contract): `docs/specs/memory-core/v0.1/README.md` line 76: "Empty means a completed search found no eligible matches. A failed search returns unavailable." Line 56: "An unavailable store returns an error, never evidence of absence." `exchange.schema.json` enumerates both `empty` and `unavailable`. `src/castellan_mem/errors.py` defines `StorageUnavailable`.
 - **Adapter rendering** (Hermes, this provider): `HERMES_MEMORY_SPEC.md` layer table, row L0: Hermes `prefetch` must never raise and returns `""`. The adapter therefore returns `""` for empty, error and timeout alike.
 
 **Two interfaces, documented separately (review decision 1).**
