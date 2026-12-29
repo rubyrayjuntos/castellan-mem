@@ -6,3 +6,9 @@ recursive-include docker *
 recursive-include sql/migrations *.sql
 recursive-include skills/hermes-librarian-setup *
 include src/hermes_librarian/plugin.yaml
+include HERMES_PIN.json
+recursive-include modules *
+global-exclude __pycache__ *.py[cod]
+prune src/castellan_mem
+prune packaging
+prune tests

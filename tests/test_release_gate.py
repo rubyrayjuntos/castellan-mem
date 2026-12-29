@@ -2,11 +2,17 @@
 
 import importlib.util
 import io
+import re
 import subprocess
+import sys
+import tempfile
+import textwrap
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release_gate.py"
 
@@ -19,7 +25,7 @@ def load_gate():
     return module
 
 
-def write_wheel(path, *, provider="hermes_librarian:register", scripts=True):
+def write_wheel(path, *, provider="hermes_librarian:register", scripts=True, core_requirement="castellan-mem==0.1.0"):
     path.mkdir(parents=True, exist_ok=True)
     wheel = path / "hermes_librarian-0.1.0-py3-none-any.whl"
     entries = ("[hermes_agent.memory_providers]\nhermes-librarian = " + provider
@@ -30,6 +36,7 @@ def write_wheel(path, *, provider="hermes_librarian:register", scripts=True):
             for name in ("install", "uninstall", "verify"):
                 entries += f"{prefix}-{name} = hermes_librarian.{name}:main\n"
     with ZipFile(wheel, "w") as archive:
+        archive.writestr("hermes_librarian-0.1.0.dist-info/METADATA", f"Name: hermes-librarian\nVersion: 0.1.0\nRequires-Dist: {core_requirement}\n")
         archive.writestr("hermes_librarian-0.1.0.dist-info/entry_points.txt", entries)
         archive.writestr("hermes_librarian/__init__.py", "def register(ctx): pass\n")
         archive.writestr("hermes_memory/__init__.py", "")
@@ -41,6 +48,22 @@ def write_wheel(path, *, provider="hermes_librarian:register", scripts=True):
             "hermes_librarian/_bundle/modules/reference/manifest.yaml",
         ):
             archive.writestr(name, "")
+    return wheel
+
+
+def write_core_wheel(path, *, dependency="", extra="", version="0.1.0"):
+    # Minimal zip fixtures exercise rejection paths; real wheels are exercised below.
+    path.mkdir(parents=True, exist_ok=True)
+    wheel = path / "castellan_mem-0.1.0-py3-none-any.whl"
+    with ZipFile(wheel, "w") as archive:
+        metadata = f"Name: castellan-mem\nVersion: {version}\n"
+        if dependency:
+            metadata += f"Requires-Dist: {dependency}\n"
+        archive.writestr("castellan_mem-0.1.0.dist-info/METADATA", metadata)
+        for name in ("__init__.py", "_bundle/build_info.json", "_bundle/sql/migrations/V1__vector_age.sql", "_bundle/modules/reference/manifest.yaml"):
+            archive.writestr("castellan_mem/" + name, "")
+        if extra:
+            archive.writestr(extra, "")
     return wheel
 
 
@@ -78,7 +101,11 @@ def test_default_runs_disposable_checks_without_operator_credentials(tmp_path, m
         assert not (cwd / "src" / ".env.production").exists()
         assert not (cwd / "src" / "linked.py").exists()
         if "wheel" in argv:
-            write_wheel(Path(argv[argv.index("--wheel-dir") + 1]))
+            destination = Path(argv[argv.index("--wheel-dir") + 1])
+            if argv[-1] == ".":
+                write_wheel(destination)
+            else:
+                write_core_wheel(destination)
         return subprocess.CompletedProcess(argv, 0, "do-not-print-secret", "")
 
     output = io.StringIO()
@@ -119,6 +146,10 @@ def test_stage_source_keeps_files_the_unit_suite_reads(tmp_path):
     (repo / "AGENTS.md").write_text("# agents\n")
     (repo / "scripts").mkdir()
     (repo / "scripts" / "branch_cleanup.py").write_text("# cleanup\n")
+    (repo / "packaging" / "core").mkdir(parents=True)
+    (repo / "packaging" / "build_core.py").write_text("# standalone core stager\n")
+    (repo / "packaging" / "core" / "pyproject.toml").write_text("[project]\n")
+    (repo / "MANIFEST.in").write_text("include hermes_build_info.py\n")
     (repo / ".env").write_text("DO_NOT_COPY=secret\n")
     (repo / ".gitignore").write_text("docs/evals/longmemeval/500_run/artifacts/**\n")
     dest = tmp_path / "dest"
@@ -132,6 +163,9 @@ def test_stage_source_keeps_files_the_unit_suite_reads(tmp_path):
     assert (dest / "CONTRIBUTING.md").is_file()
     assert (dest / "AGENTS.md").is_file()
     assert (dest / "scripts" / "branch_cleanup.py").is_file()
+    assert (dest / "packaging" / "build_core.py").is_file()
+    assert (dest / "packaging" / "core" / "pyproject.toml").is_file()
+    assert (dest / "MANIFEST.in").is_file()
     assert not (dest / "ui" / "graph-explorer" / "node_modules").exists()
     assert not (dest / "desktop-plugins" / "graph-explorer" / "node_modules").exists()
     assert not (dest / "desktop-plugins" / "graph-explorer" / ".env").exists()
@@ -222,12 +256,144 @@ def test_wheel_smoke_registers_without_real_configuration(monkeypatch):
     def build_and_smoke_only(argv, *, cwd, env):
         # Exercise the actual artifact in a fresh interpreter without recursively
         # running pytest. The rest of the command plan is covered above.
-        if "wheel" in argv or "provider-registration" in argv[-1]:
+        if ("wheel" in argv or "provider-registration" in argv[-1]
+                or "packaging/build_core.py" in argv or ("-c" in argv and argv[0] != "git") or "install" in argv):
             return gate.subprocess_runner(argv, cwd=cwd, env=env)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     output = io.StringIO()
     assert gate.run_static(SCRIPT.parents[1], runner=build_and_smoke_only, output=output) == 0, output.getvalue()
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"extra": "hermes_librarian/__init__.py"},
+    {"extra": "castellan/__init__.py"},
+    {"dependency": "hermes-librarian>=1"},
+    {"version": "9.0.0"},
+])
+def test_split_validation_rejects_bad_core(tmp_path, kwargs):
+    gate = load_gate()
+    adapter = write_wheel(tmp_path)
+    core = write_core_wheel(tmp_path, **kwargs)
+    with pytest.raises(ValueError):
+        gate.inspect_split_wheels([adapter, core])
+
+
+@pytest.mark.parametrize("requirement", ["castellan-mem>=0.1.0", "castellan-mem==0.2.0",
+                                          "castellan-mem==0.1.0; python_version<'3.0'", "other==0.1.0"])
+def test_split_validation_requires_unconditional_exact_core_pin(tmp_path, requirement):
+    gate = load_gate()
+    adapter = write_wheel(tmp_path, core_requirement=requirement)
+    core = write_core_wheel(tmp_path)
+    with pytest.raises(ValueError, match="exact core"):
+        gate.inspect_split_wheels([adapter, core])
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("castellan-mem==1.9.0", ("castellan-mem", "==1.9.0", False)),
+    ("castellan-mem == 1.9.0", ("castellan-mem", "==1.9.0", False)),
+    ("castellan-mem (==1.9.0)", ("castellan-mem", "==1.9.0", False)),
+    ("Castellan_Mem==1.9.0", ("castellan-mem", "==1.9.0", False)),
+    ("psycopg[binary]>=3.0", ("psycopg", ">=3.0", False)),
+    ("hermes-agent", ("hermes-agent", "", False)),
+    ("foo; python_version < '3.12'", ("foo", "", True)),
+    ("foo>=1.0,<2.0; os_name=='posix'", ("foo", ">=1.0,<2.0", True)),
+    ("foo @ https://example.invalid/foo-1.0.tar.gz", ("foo", "", False)),
+])
+def test_requirement_parts_parse_wellformed(raw, expected):
+    gate = load_gate()
+    assert gate._requirement_parts(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["", "==1.9.0", "foo;", "foo 1.0", "foo[bar==1.0", "-foo==1.0"])
+def test_requirement_parts_reject_unparseable(raw):
+    gate = load_gate()
+    with pytest.raises(ValueError):
+        gate._requirement_parts(raw)
+
+
+_name_segment = st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789", min_size=1, max_size=6)
+_version = st.lists(st.integers(0, 99), min_size=1, max_size=3).map(
+    lambda parts: ".".join(map(str, parts)))
+
+
+@given(segments=st.lists(_name_segment, min_size=1, max_size=3),
+       separator=st.sampled_from(["-", "_", "."]),
+       extras=st.one_of(st.none(), st.lists(_name_segment, min_size=1, max_size=2)),
+       clauses=st.lists(st.tuples(
+           st.sampled_from(["==", "!=", ">=", "<=", "~=", ">", "<"]), _version),
+           min_size=0, max_size=2),
+       marker=st.one_of(st.none(), st.sampled_from(
+           ["python_version < '3.12'", "os_name == 'posix'"])),
+       spaced=st.booleans())
+def test_requirement_parts_round_trips_generated_requirements(
+        segments, separator, extras, clauses, marker, spaced):
+    gate = load_gate()
+    name = separator.join(segments)
+    raw = name
+    if extras:
+        raw += "[" + ",".join(extras) + "]"
+    specifier = ",".join(op + version for op, version in clauses)
+    if specifier:
+        raw += (" " if spaced else "") + specifier
+    if marker:
+        raw += "; " + marker
+    expected = (re.sub(r"[-_.]+", "-", name).lower(), specifier, marker is not None)
+    assert gate._requirement_parts(raw) == expected
+
+
+def test_split_inspection_runs_without_packaging(tmp_path):
+    # The wheel CI job runs scripts/ci_wheel_install.py under the bare
+    # setup-python interpreter, where `packaging` is not installed; the split
+    # inspection it calls must not need it (PR #445, first CI run: the wheel
+    # job died on ModuleNotFoundError: packaging).
+    adapter = write_wheel(tmp_path)
+    core = write_core_wheel(tmp_path)
+    child = textwrap.dedent("""
+        import importlib.abc
+        import importlib.util
+        import sys
+        from pathlib import Path
+
+        class NoPackaging(importlib.abc.MetaPathFinder):
+            def find_spec(self, fullname, path=None, target=None):
+                if fullname == "packaging" or fullname.startswith("packaging."):
+                    raise ImportError("packaging is blocked in this interpreter")
+                return None
+
+        sys.meta_path.insert(0, NoPackaging())
+        spec = importlib.util.spec_from_file_location("release_gate", sys.argv[1])
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        core, adapter = module.inspect_split_wheels([Path(p) for p in sys.argv[2:]])
+        print(core.name, adapter.name)
+    """)
+    result = subprocess.run(
+        [sys.executable, "-c", child, str(SCRIPT), str(adapter), str(core)],
+        capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "castellan_mem" in result.stdout and "hermes_librarian" in result.stdout
+
+
+@given(root=st.sampled_from(["hermes_librarian", "hermes_memory", "castellan", "hermes_agent"]),
+       leaf=st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=30))
+def test_split_validation_never_accepts_host_payload_in_core(root, leaf):
+    gate = load_gate()
+    with tempfile.TemporaryDirectory(prefix="split-ownership-") as directory:
+        path = Path(directory)
+        adapter = write_wheel(path)
+        core = write_core_wheel(path, extra=f"{root}/{leaf}.py")
+        with pytest.raises(ValueError, match="owned packages"):
+            gate.inspect_split_wheels([core, adapter])
+
+
+def test_split_validation_requires_both_artifacts(tmp_path):
+    gate = load_gate()
+    adapter = write_wheel(tmp_path)
+    with pytest.raises(ValueError, match="two"):
+        gate.inspect_split_wheels([adapter])
+    core = write_core_wheel(tmp_path)
+    assert gate.inspect_split_wheels([adapter, core]) == (core, adapter)
 
 
 def test_execute_requires_isolated_embed_url_and_refuses_operator_ollama():

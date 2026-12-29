@@ -23,12 +23,16 @@ _build_info_module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_build_info_module)
 build_info = _build_info_module.build_info
 PIN_FILE = _build_info_module.PIN_FILE
-BUNDLE = ROOT / "src" / "hermes_librarian" / "_bundle"
 SOURCES = ("docker", "sql/migrations", "scripts/migrate.py", "skills/hermes-librarian-setup", "modules")
 
 
 class build_py(_build_py):
     def run(self) -> None:
+        super().run()
+        bundle = Path(self.build_lib) / "hermes_librarian" / "_bundle"
+        self._bundle(bundle)
+
+    def _bundle(self, BUNDLE: Path) -> None:
         if BUNDLE.exists():
             shutil.rmtree(BUNDLE)
         for rel in SOURCES:
@@ -39,7 +43,6 @@ class build_py(_build_py):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target)
         (BUNDLE / "build_info.json").write_text(json.dumps(build_info(ROOT), indent=2) + "\n", encoding="utf-8")
-        super().run()
 
 
 class sdist(_sdist):

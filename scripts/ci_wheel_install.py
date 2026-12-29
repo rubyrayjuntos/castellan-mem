@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build a wheel in one venv and install it in another.
+"""Build disjoint core/adapter wheels and smoke them in fresh venvs.
 
-The build venv has ``build`` and nothing else from this project. The install
-venv starts empty and receives only ``pip install <wheel>`` (not an editable
-install). The smoke imports from that venv with the repo off ``PYTHONPATH``
-and does not open a database connection.
+The standalone core is staged outside the checkout. A core-only venv proves
+host-independent imports; a separate adapter venv installs both local wheels
+and checks provider registration. Neither smoke opens a database connection.
+Both tested artifacts are copied to dist only after all checks pass.
 
 Prints ``wheel_install_seconds=`` from this process's own clock.
 """
@@ -17,6 +17,11 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+try:
+    from release_gate import CORE_SMOKE, inspect_split_wheels
+except ModuleNotFoundError:
+    from scripts.release_gate import CORE_SMOKE, inspect_split_wheels
 
 ROOT = Path(__file__).resolve().parents[1]
 SMOKE_DSN = "postgresql://127.0.0.1:1/hermes_ci_wheel"
@@ -110,34 +115,51 @@ def _run(argv: list[str], *, cwd: Path | None = None, env: dict[str, str] | None
 
 
 def build_and_install(root: Path = ROOT, *, runner=_run) -> Path:
-    """Return the wheel copied into ``root / dist`` after the clean install smoke."""
+    """Copy both tested wheels into dist; return the adapter path for compatibility."""
     started = time.perf_counter()
     work = Path(tempfile.mkdtemp(prefix="hm-wheel-"))
     try:
         build_venv = work / "build"
         install_venv = work / "install"
+        core_venv = work / "core-install"
         runner([sys.executable, "-m", "venv", str(build_venv)])
         build_py = build_venv / "bin" / "python"
         runner([str(build_py), "-m", "pip", "install", "build"])
         wheel_dir = work / "wheels"
+        core_source = work / "core-source"
+        runner([str(build_py), str(root / "packaging/build_core.py"), "--output", str(core_source)], cwd=work)
+        runner([str(build_py), "-m", "build", "--wheel", "--outdir", str(wheel_dir), str(core_source)], cwd=work)
         runner([str(build_py), "-m", "build", "--wheel", "--outdir", str(wheel_dir)], cwd=root)
         wheels = sorted(wheel_dir.glob("*.whl"))
-        if len(wheels) != 1:
-            raise RuntimeError(f"expected one wheel, found {len(wheels)}")
+        core_wheel, adapter_wheel = inspect_split_wheels(wheels)
+        runner([sys.executable, "-m", "venv", str(core_venv)])
+        core_py = core_venv / "bin" / "python"
+        runner([str(core_py), "-m", "pip", "install", str(core_wheel)])
+        core_smoke = (
+            "import importlib.util; "
+            "assert importlib.util.find_spec('hermes_librarian') is None; "
+            "assert importlib.util.find_spec('hermes_memory') is None; "
+            + CORE_SMOKE + "\nassert 'site-packages' in castellan_mem.__file__\n"
+        )
+        runner([str(core_py), "-I", "-c", core_smoke], cwd=work, env=install_env(work))
+        runner([str(core_py), "-m", "pip", "check"])
         runner([sys.executable, "-m", "venv", str(install_venv)])
         install_py = install_venv / "bin" / "python"
-        runner([str(install_py), "-m", "pip", "install", str(wheels[0])])
-        runner([str(install_py), "-c", SMOKE], cwd=work, env=install_env(work))
+        runner([str(install_py), "-m", "pip", "install", "--find-links", str(wheel_dir), str(adapter_wheel), str(core_wheel)])
+        runner([str(install_py), "-m", "pip", "check"])
+        runner([str(install_py), "-I", "-c", SMOKE], cwd=work, env=install_env(work))
         dest_dir = root / "dist"
         dest_dir.mkdir(exist_ok=True)
         for old in dest_dir.glob("*.whl"):
             old.unlink()
-        dest = dest_dir / wheels[0].name
-        shutil.copy2(wheels[0], dest)
-        if dest.read_bytes() != wheels[0].read_bytes():
-            raise RuntimeError("copied wheel does not match the installed wheel")
+        for artifact in (core_wheel, adapter_wheel):
+            copied = dest_dir / artifact.name
+            shutil.copy2(artifact, copied)
+            if copied.read_bytes() != artifact.read_bytes():
+                raise RuntimeError("copied wheel does not match the installed wheel")
+            print(f"WHEEL {copied}")
+        dest = dest_dir / adapter_wheel.name
         elapsed = time.perf_counter() - started
-        print(f"WHEEL {dest}")
         print(f"wheel_install_seconds={elapsed:.1f}")
         return dest
     finally:
