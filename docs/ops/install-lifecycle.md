@@ -95,9 +95,10 @@ The lifecycle harness (`scripts/ci_install_lifecycle.py`) installs the build
 under test from a `git+file://` spec, which pip cannot resolve on its own while
 the core is unpublished: it stages the core from the spec's own tree (the same
 `packaging/build_core.py` staging as above), builds the companion wheel, and
-passes it to the spec's pip installs via `--find-links`. Specs whose trees
-predate the split need no companion. Unit coverage:
-`tests/test_ci_install_lifecycle.py`.
+installs that wheel file alongside the spec — the two-artifact install above,
+so the installer's retained-artifact provenance check finds the core as a
+local file install. Specs whose trees predate the split need no companion.
+Unit coverage: `tests/test_ci_install_lifecycle.py`.
 
 ## What a user runs
 

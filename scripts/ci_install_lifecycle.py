@@ -287,7 +287,7 @@ class Run:
         self.logs = keep_logs
         self.failures: list[str] = []
         self.main_spec: str | None = None
-        self.companion_links: Path | None = None
+        self.companion_wheel: Path | None = None
         self.seen_known: set[str] = set()
         self.baseline: dict[str, str] = {}
         self.baseline_text: dict[str, str] = {}
@@ -343,10 +343,18 @@ class Run:
         return texts
 
     def companion_args(self) -> list[str]:
-        """pip arguments that make the split spec's companion core resolvable."""
-        if self.companion_links is None:
+        """pip arguments that install the split spec's companion core wheel.
+
+        The wheel goes in as a direct file argument, not via --find-links:
+        the installer reuses a companion only when its installed metadata
+        records a local file as the source (install_cli.installed_core_wheel),
+        which is exactly the documented two-wheel install in
+        docs/ops/install-lifecycle.md. A find-links install leaves no such
+        provenance and the installer's preflight refuses it.
+        """
+        if self.companion_wheel is None:
             return []
-        return ["--find-links", str(self.companion_links)]
+        return [str(self.companion_wheel)]
 
     # ---------------------------------------------------------------- phases
     def seed(self, hermes_spec: str, first_spec: str) -> None:
@@ -531,14 +539,15 @@ def parse_git_file_spec(spec: str) -> tuple[Path, str] | None:
 
 
 def build_companion_core(spec: str, work: Path) -> Path | None:
-    """Build the standalone core wheel for a split spec; return its find-links dir.
+    """Build the standalone core wheel for a split spec; return the wheel path.
 
     Since the #382 split, the adapter pins ``castellan-mem`` by exact version,
     and until the core is published no index can resolve it, so a plain
     ``pip install <spec>`` fails (PR #445 first CI run, both lifecycle jobs).
     The harness stages the core from the spec's own tree — the same staging
-    the installer documents in docs/ops/install-lifecycle.md — and lets pip
-    find it locally; every lifecycle assertion then runs unchanged.
+    the installer documents in docs/ops/install-lifecycle.md — and installs
+    the wheel alongside the spec; every lifecycle assertion then runs
+    unchanged.
 
     Returns None when the spec is not a local git spec (an index resolves
     those) or its tree predates the split (no ``packaging/build_core.py``).
@@ -579,7 +588,7 @@ def build_companion_core(spec: str, work: Path) -> Path | None:
     if wheeled.returncode != 0 or len(wheels) != 1:
         raise SystemExit("FAIL companion core: building the core wheel for the spec failed")
     print(f"companion core for the split spec: {wheels[0].name}", flush=True)
-    return links
+    return wheels[0]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -617,7 +626,7 @@ def main(argv: list[str] | None = None) -> int:
         run.expect_verify = args.expect_verify
         run.scenario = args.scenario
         run.main_spec = args.spec
-        run.companion_links = build_companion_core(args.spec, Path(tmp) / "companion-core")
+        run.companion_wheel = build_companion_core(args.spec, Path(tmp) / "companion-core")
         if docker_exists("container", CONTAINER) or docker_exists("volume", VOLUME):
             print("Refusing: an installed hermes-memory container or volume already exists.", file=sys.stderr)
             return 2

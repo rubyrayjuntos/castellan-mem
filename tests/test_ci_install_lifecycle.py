@@ -95,7 +95,7 @@ def test_companion_core_builds_wheel_from_split_spec_tree(tmp_path):
     repo = tmp_path / "repo"
     rev = _git_repo(repo, {"packaging/build_core.py": _FIXTURE_BUILD_CORE})
     spec = f"git+file://{repo}@{rev}"
-    links = lifecycle.build_companion_core(spec, tmp_path / "w")
-    assert links is not None
-    wheels = sorted(links.glob("castellan_mem-*.whl"))
-    assert [w.name for w in wheels] == ["castellan_mem-1.9.0-py3-none-any.whl"]
+    wheel = lifecycle.build_companion_core(spec, tmp_path / "w")
+    assert wheel is not None
+    assert wheel.name == "castellan_mem-1.9.0-py3-none-any.whl"
+    assert wheel.is_file()
