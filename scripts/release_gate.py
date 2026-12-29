@@ -101,6 +101,47 @@ REQUIRED_WHEEL_MEMBERS = (
 )
 
 
+_REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]|[A-Za-z0-9]")
+_SPECIFIER_CLAUSE = re.compile(r"(===?|~=|!=|<=?|>=?)[^,;\s]+")
+
+
+def _requirement_parts(raw: str) -> tuple[str, str, bool]:
+    """Split a Requires-Dist value into (PEP 503 name, specifier, has marker).
+
+    Stdlib-only by design: this module also runs in bare CI interpreters (the
+    wheel job's host python) where ``packaging`` is not installed, so the split
+    inspection cannot import it. The parse is fail-closed — anything that does
+    not match the PEP 508 shape raises ValueError, as ``packaging`` would —
+    and the specifier is returned whitespace-free, matching
+    ``str(SpecifierSet)`` for the values setuptools writes.
+    """
+    head, semicolon, marker = raw.partition(";")
+    if semicolon and not marker.strip():
+        raise ValueError(f"requirement has an empty marker: {raw!r}")
+    text = head.strip()
+    match = _REQUIREMENT_NAME.match(text)
+    if match is None:
+        raise ValueError(f"unparseable requirement: {raw!r}")
+    name = re.sub(r"[-_.]+", "-", match.group(0)).lower()
+    rest = text[match.end():].strip()
+    if rest.startswith("["):
+        closing = rest.find("]")
+        if closing < 0:
+            raise ValueError(f"unparseable requirement extras: {raw!r}")
+        rest = rest[closing + 1:].strip()
+    if rest.startswith("(") and rest.endswith(")"):
+        rest = rest[1:-1].strip()
+    if rest.startswith("@"):
+        specifier = ""  # direct URL reference: no version specifier
+    else:
+        specifier = re.sub(r"\s+", "", rest)
+        if specifier and not all(
+            _SPECIFIER_CLAUSE.fullmatch(clause) for clause in specifier.split(",")
+        ):
+            raise ValueError(f"unparseable requirement specifier: {raw!r}")
+    return name, specifier, bool(semicolon)
+
+
 def inspect_split_wheels(paths: list[Path]) -> tuple[Path, Path]:
     """Validate artifact ownership, exact dependency and core independence."""
     if len(paths) != 2:
@@ -126,13 +167,12 @@ def inspect_split_wheels(paths: list[Path]) -> tuple[Path, Path]:
         raise ValueError("wheel payloads overlap")
     if core[1]["Version"] != adapter[1]["Version"]:
         raise ValueError("core and adapter versions differ")
-    from packaging.requirements import Requirement
-    requirements = [Requirement(r) for r in adapter[1].get_all("Requires-Dist", [])]
-    pins = [r for r in requirements if r.name.replace("_", "-").lower() == "castellan-mem"]
-    if len(pins) != 1 or pins[0].marker or str(pins[0].specifier) != "==" + core[1]["Version"]:
+    requirements = [_requirement_parts(raw) for raw in adapter[1].get_all("Requires-Dist", [])]
+    pins = [parts for parts in requirements if parts[0] == "castellan-mem"]
+    if len(pins) != 1 or pins[0][2] or pins[0][1] != "==" + core[1]["Version"]:
         raise ValueError("adapter must pin the exact core version")
     for raw in core[1].get_all("Requires-Dist", []):
-        if Requirement(raw).name.replace("_", "-").lower() in {"hermes-librarian", "hermes-agent", "hermes-memory"}:
+        if _requirement_parts(raw)[0] in {"hermes-librarian", "hermes-agent", "hermes-memory"}:
             raise ValueError("core depends on a Hermes distribution")
     required = {"castellan_mem/__init__.py", "castellan_mem/_bundle/build_info.json",
                 "castellan_mem/_bundle/sql/migrations/V1__vector_age.sql",

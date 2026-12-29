@@ -2,8 +2,11 @@
 
 import importlib.util
 import io
+import re
 import subprocess
+import sys
 import tempfile
+import textwrap
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -284,6 +287,92 @@ def test_split_validation_requires_unconditional_exact_core_pin(tmp_path, requir
     core = write_core_wheel(tmp_path)
     with pytest.raises(ValueError, match="exact core"):
         gate.inspect_split_wheels([adapter, core])
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("castellan-mem==1.9.0", ("castellan-mem", "==1.9.0", False)),
+    ("castellan-mem == 1.9.0", ("castellan-mem", "==1.9.0", False)),
+    ("castellan-mem (==1.9.0)", ("castellan-mem", "==1.9.0", False)),
+    ("Castellan_Mem==1.9.0", ("castellan-mem", "==1.9.0", False)),
+    ("psycopg[binary]>=3.0", ("psycopg", ">=3.0", False)),
+    ("hermes-agent", ("hermes-agent", "", False)),
+    ("foo; python_version < '3.12'", ("foo", "", True)),
+    ("foo>=1.0,<2.0; os_name=='posix'", ("foo", ">=1.0,<2.0", True)),
+    ("foo @ https://example.invalid/foo-1.0.tar.gz", ("foo", "", False)),
+])
+def test_requirement_parts_parse_wellformed(raw, expected):
+    gate = load_gate()
+    assert gate._requirement_parts(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["", "==1.9.0", "foo;", "foo 1.0", "foo[bar==1.0", "-foo==1.0"])
+def test_requirement_parts_reject_unparseable(raw):
+    gate = load_gate()
+    with pytest.raises(ValueError):
+        gate._requirement_parts(raw)
+
+
+_name_segment = st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789", min_size=1, max_size=6)
+_version = st.lists(st.integers(0, 99), min_size=1, max_size=3).map(
+    lambda parts: ".".join(map(str, parts)))
+
+
+@given(segments=st.lists(_name_segment, min_size=1, max_size=3),
+       separator=st.sampled_from(["-", "_", "."]),
+       extras=st.one_of(st.none(), st.lists(_name_segment, min_size=1, max_size=2)),
+       clauses=st.lists(st.tuples(
+           st.sampled_from(["==", "!=", ">=", "<=", "~=", ">", "<"]), _version),
+           min_size=0, max_size=2),
+       marker=st.one_of(st.none(), st.sampled_from(
+           ["python_version < '3.12'", "os_name == 'posix'"])),
+       spaced=st.booleans())
+def test_requirement_parts_round_trips_generated_requirements(
+        segments, separator, extras, clauses, marker, spaced):
+    gate = load_gate()
+    name = separator.join(segments)
+    raw = name
+    if extras:
+        raw += "[" + ",".join(extras) + "]"
+    specifier = ",".join(op + version for op, version in clauses)
+    if specifier:
+        raw += (" " if spaced else "") + specifier
+    if marker:
+        raw += "; " + marker
+    expected = (re.sub(r"[-_.]+", "-", name).lower(), specifier, marker is not None)
+    assert gate._requirement_parts(raw) == expected
+
+
+def test_split_inspection_runs_without_packaging(tmp_path):
+    # The wheel CI job runs scripts/ci_wheel_install.py under the bare
+    # setup-python interpreter, where `packaging` is not installed; the split
+    # inspection it calls must not need it (PR #445, first CI run: the wheel
+    # job died on ModuleNotFoundError: packaging).
+    adapter = write_wheel(tmp_path)
+    core = write_core_wheel(tmp_path)
+    child = textwrap.dedent("""
+        import importlib.abc
+        import importlib.util
+        import sys
+        from pathlib import Path
+
+        class NoPackaging(importlib.abc.MetaPathFinder):
+            def find_spec(self, fullname, path=None, target=None):
+                if fullname == "packaging" or fullname.startswith("packaging."):
+                    raise ImportError("packaging is blocked in this interpreter")
+                return None
+
+        sys.meta_path.insert(0, NoPackaging())
+        spec = importlib.util.spec_from_file_location("release_gate", sys.argv[1])
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        core, adapter = module.inspect_split_wheels([Path(p) for p in sys.argv[2:]])
+        print(core.name, adapter.name)
+    """)
+    result = subprocess.run(
+        [sys.executable, "-c", child, str(SCRIPT), str(adapter), str(core)],
+        capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "castellan_mem" in result.stdout and "hermes_librarian" in result.stdout
 
 
 @given(root=st.sampled_from(["hermes_librarian", "hermes_memory", "castellan", "hermes_agent"]),
