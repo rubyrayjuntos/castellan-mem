@@ -15,8 +15,8 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
-import io
 import importlib.metadata as metadata
+import io
 import json
 import os
 import re
