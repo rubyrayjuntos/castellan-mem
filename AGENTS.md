@@ -75,4 +75,4 @@ Your final message is what gets posted to GitHub. Write it as clear, constructiv
 
 ## Bot identity
 
-All automated branches and PRs are authored as `github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>` via `GITHUB_TOKEN`. This lets the human owner (@rubyrayjuntos) review and merge without hitting the self-approval block (`enforce_admins` + `require 1 review`). Never open a PR as the human user for bot work.
+Automated work must be signed as bot work. Every bot-authored PR carries the line `(PR opened by bot agent)` in its body, naming the agent — e.g. `(PR opened by bot agent — Hermes)` or `(PR opened by bot agent — bonbon)` — so provenance is visible at a glance. Where a true bot identity is available (`github-actions[bot]` via `GITHUB_TOKEN` in Actions, or an installed GitHub App bot), prefer it. Where none is available, an agent may publish under the owner's account with the signature: the signature, not the account, is what marks the work.
