@@ -91,6 +91,14 @@ both pip contexts, and bundled preflight before home writes. Existing installer
 and wheel-path tests remain required. These focused checks do not claim a full
 Docker lifecycle or live Hermes recall run.
 
+The lifecycle harness (`scripts/ci_install_lifecycle.py`) installs the build
+under test from a `git+file://` spec, which pip cannot resolve on its own while
+the core is unpublished: it stages the core from the spec's own tree (the same
+`packaging/build_core.py` staging as above), builds the companion wheel, and
+passes it to the spec's pip installs via `--find-links`. Specs whose trees
+predate the split need no companion. Unit coverage:
+`tests/test_ci_install_lifecycle.py`.
+
 ## What a user runs
 
 The supported path (README "Quick start", `skills/hermes-librarian-setup/SKILL.md`):
