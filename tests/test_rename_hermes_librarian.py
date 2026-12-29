@@ -49,6 +49,15 @@ def isolated_install(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
 
     monkeypatch.setattr(install_cli.subprocess, "run", runner)
+    # The companion core build is covered by tests/test_install_split.py; the
+    # pip commands that would consume the wheel are stubbed above.
+    def fake_core_wheel(export, version):
+        wheel = Path(export) / ".install-wheels" / f"castellan_mem-{version}-py3-none-any.whl"
+        wheel.parent.mkdir(exist_ok=True)
+        wheel.touch()
+        return wheel
+
+    monkeypatch.setattr(install_cli, "build_core_wheel", fake_core_wheel)
     return install_cli, home
 
 OLD_CONFIG = """\

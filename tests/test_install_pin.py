@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from hermes_librarian import install_cli
 from hermes_librarian.install_cli import (
     INSTALLED_CONTAINER,
     INSTALLED_DB,
@@ -20,6 +21,24 @@ from hermes_librarian.install_cli import (
     write_installed_compose,
     write_version_stamp,
 )
+
+
+@pytest.fixture(autouse=True)
+def fake_companion_core_wheel(monkeypatch):
+    """Stub the split's companion core build for the installer-flow tests.
+
+    The builder itself is covered by tests/test_install_split.py. These tests
+    fake the installer's external effects (the pip commands that would consume
+    the wheel are stubbed), so the build is stubbed at the same boundary.
+    """
+
+    def build(export, version):
+        wheel = Path(export) / ".install-wheels" / f"castellan_mem-{version}-py3-none-any.whl"
+        wheel.parent.mkdir(exist_ok=True)
+        wheel.touch()
+        return wheel
+
+    monkeypatch.setattr(install_cli, "build_core_wheel", build)
 
 
 def test_is_dev_clone_dsn_matches_loopback_5450() -> None:
