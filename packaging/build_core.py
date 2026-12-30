@@ -39,6 +39,10 @@ def stage(output: Path) -> Path:
     shutil.copytree(ROOT / "src" / "castellan_mem", output / "src" / "castellan_mem", ignore=ignore)
     for name in ("sql/migrations", "modules"):
         shutil.copytree(ROOT / name, output / name, ignore=ignore)
+    for name in ("scripts/migrate.py", "docker/Dockerfile"):
+        target = output / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, target)
     spec = importlib.util.spec_from_file_location("hermes_build_info", ROOT / "hermes_build_info.py")
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

@@ -3,6 +3,7 @@ include setup.py hermes_build_info.py HERMES_PIN.json LICENSE
 recursive-include src/castellan_mem *.py
 recursive-include sql/migrations *.sql
 recursive-include modules *
+include scripts/migrate.py docker/Dockerfile
 prune src/hermes_librarian
 prune src/hermes_memory
 prune tests
