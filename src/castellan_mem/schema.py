@@ -42,5 +42,5 @@ async def require_embed_version_columns(pool) -> None:
     if int(n or 0) != 2:
         raise RuntimeError(
             "conversations is missing embed_model/embed_dim; "
-            "apply sql/migrations/V10__embed_model_version.sql before writing"
+            "run castellan-mem db upgrade with the same connection options before writing"
         )

@@ -300,14 +300,15 @@ async def _verify_schema(pool, store: _StorageContext) -> None:
     except Exception as exc:
         failure = type(exc).__name__
     if failure is not None:
-        raise SchemaNotReady(f"migration history unavailable ({failure})")
+        raise SchemaNotReady(f"migration history unavailable ({failure}); run castellan-mem db upgrade with the same connection options")
     missing = missing_required(str(r["version"]) for r in rows)
     if missing:
-        raise SchemaNotReady("missing required migrations: " + ", ".join(missing))
+        raise SchemaNotReady("missing required migrations: " + ", ".join(missing) +
+                             "; run castellan-mem db upgrade with the same connection options")
     try:
         await require_embed_version_columns(store.pool)
     except Exception as exc:
-        raise SchemaNotReady(f"embed version columns unavailable ({type(exc).__name__})")
+        raise SchemaNotReady(f"embed version columns unavailable ({type(exc).__name__}); run castellan-mem db upgrade with the same connection options")
 
 
 async def _release_pool(pool, timeout_s: float) -> None:

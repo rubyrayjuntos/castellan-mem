@@ -30,6 +30,9 @@ dependencies = [
     "fastembed>=0.5",
 ]
 
+[project.scripts]
+castellan-mem = "castellan_mem.db_cli:main"
+
 [project.optional-dependencies]
 dev = [
     "setuptools>=68",

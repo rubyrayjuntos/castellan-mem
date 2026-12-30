@@ -19,7 +19,7 @@ _build_info_module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_build_info_module)
 build_info = _build_info_module.build_info
 PIN_FILE = _build_info_module.PIN_FILE
-SOURCES = ("sql/migrations", "modules")
+SOURCES = ("sql/migrations", "modules", "scripts/migrate.py", "docker/Dockerfile")
 
 
 class build_py(_build_py):
