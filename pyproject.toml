@@ -22,6 +22,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
+    "castellan-mem==1.9.0",
     "psycopg[binary]>=3.0",
     "asyncpg>=0.29",
     "openai>=1.0",
@@ -74,6 +75,8 @@ hybrid-age = "hermes_librarian:register"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["hermes_librarian", "hermes_librarian.*", "hermes_memory", "hermes_memory.*"]
+namespaces = false
 
 [tool.setuptools.package-data]
 hermes_librarian = ["_bundle/**/*", "plugin.yaml"]
@@ -82,10 +85,11 @@ hermes_memory = ["*"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-addopts = "-m 'not integration'"
+addopts = "-m 'not integration and not hermes_contract'"
 markers = [
     "property: pure-function Hypothesis property tests (P1-P8)",
     "integration: DB-backed tests requiring docker / a live compose stack",
+    "hermes_contract: requires the exact installed Hermes Agent contract version",
 ]
 
 [tool.ruff]

@@ -101,7 +101,7 @@ def test_deleted_path_is_classified():
 
 
 def test_obligations_accumulate_across_categories():
-    result = _classify("docs/guide/intro.md", "src/castellan/storage.py")
+    result = _classify("docs/guide/intro.md", "src/castellan_mem/storage.py")
     assert {"Editorial", "Runtime"} <= result.categories
     assert result.full_suite is True
 
@@ -143,7 +143,7 @@ def test_non_pr_event_without_base_succeeds_with_reason(event, monkeypatch, caps
 
 
 def test_summary_reports_categories_checks_and_no_omissions():
-    changes = [Change(status="M", path="src/castellan/storage.py")]
+    changes = [Change(status="M", path="src/castellan_mem/storage.py")]
     summary = pr_classifier.render_summary(classify(changes), changes)
     assert "Runtime" in summary
     assert "integration (pgvector service)" in summary

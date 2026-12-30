@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
+import importlib.metadata as metadata
 import io
 import json
 import os
@@ -141,6 +142,86 @@ def export_pin(repo: Path, sha: str, dest: Path) -> None:
             tar.extractall(dest, filter="data")
         except TypeError:
             tar.extractall(dest)
+
+
+def core_version(export: Path | None = None) -> str | None:
+    """Read the exact companion pin, from the exported tree or installed metadata."""
+    if export is not None:
+        import tomllib
+
+        project = tomllib.loads((export / "pyproject.toml").read_text(encoding="utf-8"))
+        requirements = project["project"].get("dependencies", [])
+    else:
+        requirements = metadata.requires("hermes-librarian") or []
+    for requirement in requirements:
+        if re.match(r"castellan[-_]mem\b", requirement, re.IGNORECASE):
+            match = re.fullmatch(r"castellan[-_]mem\s*==\s*([A-Za-z0-9.]+)", requirement, re.IGNORECASE)
+            if match is None:
+                raise SystemExit("install: adapter must pin an exact castellan-mem version.")
+            return match.group(1)
+    return None  # Older, monolithic pins remain installable.
+
+
+def validate_core_wheel(wheel: Path, version: str) -> Path:
+    """Accept only a local wheel with the companion distribution's exact version."""
+    import email.parser
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            names = [name for name in archive.namelist() if name.endswith(".dist-info/METADATA")]
+            if len(names) != 1 or wheel.suffix != ".whl":
+                raise ValueError
+            info = email.parser.Parser().parsestr(archive.read(names[0]).decode("utf-8"))
+            if info["Name"].lower().replace("_", "-") != "castellan-mem" or info["Version"] != version:
+                raise ValueError
+    except (OSError, ValueError, KeyError, AttributeError, zipfile.BadZipFile):
+        raise SystemExit(f"install: supply a local castellan-mem=={version} wheel with --core-wheel.") from None
+    return wheel.resolve()
+
+
+def installed_core_wheel(version: str) -> Path:
+    """Reuse a retained local release artifact, never resolve core from the network."""
+    for dist in metadata.distributions():
+        if (dist.metadata.get("Name", "").lower().replace("_", "-") != "castellan-mem"
+                or dist.version != version):
+            continue
+        try:
+            info = json.loads(dist.read_text("direct_url.json") or "{}")
+            url = urlparse(info.get("url", ""))
+            if url.scheme == "file" and url.netloc in {"", "localhost"}:
+                return validate_core_wheel(Path(unquote(url.path)), version)
+        except (ValueError, TypeError):
+            continue
+    raise SystemExit(f"install: retain the local castellan-mem=={version} wheel and pass --core-wheel PATH.")
+
+
+def build_core_wheel(export: Path, version: str) -> Path:
+    """Build the companion from this same pin, staging outside the exported tree."""
+    artifacts = export / ".install-wheels"
+    artifacts.mkdir()
+    with tempfile.TemporaryDirectory(prefix="castellan-core-stage-") as temporary:
+        stage = Path(temporary) / "core"
+        for command in (
+            [sys.executable, str(export / "packaging" / "build_core.py"), "--output", str(stage)],
+            [sys.executable, "-m", "pip", "wheel", "--no-deps", "--wheel-dir", str(artifacts), str(stage)],
+        ):
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode != 0:
+                raise SystemExit(f"install: companion core build failed: {result.stderr}")
+    wheels = list(artifacts.glob("castellan_mem-*.whl"))
+    if len(wheels) != 1:
+        raise SystemExit("install: companion core build did not produce exactly one wheel.")
+    return validate_core_wheel(wheels[0], version)
+
+
+def companion_runner(wheel: Path | None):
+    """Supply the local core to every dedicated-venv pip install, preserving deps."""
+    def run(command, **kwargs):
+        if wheel is not None and command[1:4] == ["-m", "pip", "install"]:
+            command = [*command, str(wheel)]
+        return subprocess.run(command, **kwargs)
+    return run
 
 
 def write_version_stamp(plugin_dir: Path, *, sha: str, ref: str) -> Path:
@@ -638,6 +719,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Allow an explicit --dsn that points at the :5450/hermes_memory dev stack.",
     )
+    parser.add_argument("--core-wheel", type=Path, help="Retained local castellan-mem wheel for a bundled install (exact adapter pin)")
     parser.add_argument("--yes", action="store_true", help="Assume yes to all prompts")
     parser.add_argument(
         "--release-gate-target",
@@ -663,11 +745,20 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     bundled = not is_checkout(REPO_ROOT)
+    core_wheel = None
+    if args.core_wheel and not bundled:
+        parser.error("--core-wheel is for bundled installs; checkouts build core from the selected pin")
     if bundled:
         if args.ref:
             print("ERROR: --ref applies to Git checkouts only; this package installs its own build.", file=sys.stderr)
             return 2
         ref, sha = resolve_bundle_pin(BUNDLE_DIR)
+        version = core_version()
+        if version is not None:
+            core_wheel = (validate_core_wheel(args.core_wheel, version) if args.core_wheel
+                          else installed_core_wheel(version))
+        elif args.core_wheel:
+            parser.error("this monolithic build has no companion core dependency")
         print(f"install: bundled build ref={ref} sha={sha}")
     else:
         require_git_checkout(REPO_ROOT)
@@ -826,6 +917,11 @@ def main(argv: list[str] | None = None) -> int:
             src_pkg = export / "src" / "hermes_librarian"
         if not src_pkg.is_dir():
             raise SystemExit(f"install: pinned tree missing {src_pkg}")
+        if not bundled:
+            version = core_version(export)
+            if version is not None:
+                core_wheel = build_core_wheel(export, version)
+        run_install = companion_runner(core_wheel)
         skill_src = export / "skills" / "hermes-librarian-setup"
         # Migrate a pre-1.8.0 install only once the pinned tree is ready, so a
         # failed export leaves it untouched.
@@ -904,7 +1000,7 @@ def main(argv: list[str] | None = None) -> int:
             print("[2/7] pip install skipped: this package is already installed from its build.")
         else:
             print("[2/7] pip install (non-editable) from pinned tree…")
-            result = subprocess.run(
+            result = run_install(
                 [sys.executable, "-m", "pip", "install", str(export)],
                 capture_output=True,
                 text=True,
@@ -1053,7 +1149,7 @@ def main(argv: list[str] | None = None) -> int:
         front_door = install_plugin_skill_config(
             home=HERMES_HOME,
             distribution=export,
-            runner=subprocess.run,
+            runner=run_install,
         )
         if front_door != 0:
             return front_door

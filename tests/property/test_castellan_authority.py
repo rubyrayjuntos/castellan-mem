@@ -8,8 +8,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan.authority import AccessDenied, AccessRevoked, AuthorityPolicy, Subject
-from castellan.errors import InvalidRequest
+from castellan_mem.authority import AccessDenied, AccessRevoked, AuthorityPolicy, Subject
+from castellan_mem.errors import InvalidRequest
 
 OWNERS = st.sampled_from(["owner-a", "owner-b"])
 SCOPES = st.sampled_from(["notes", "projects"])

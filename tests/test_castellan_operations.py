@@ -13,18 +13,21 @@ from dataclasses import replace
 
 import pytest
 
-from castellan import (
+from castellan_mem import (
     AccessDenied,
     AccessRevoked,
     AuthorityPolicy,
     CastellanConfig,
     ConfigError,
+    EndSessionResult,
     EvidenceResult,
     HandleClosed,
     InvalidRequest,
     SecretStr,
+    end_session,
     flush,
     get,
+    mutate_memory,
     pack_injection,
     prefetch,
     recall,
@@ -33,10 +36,11 @@ from castellan import (
     remember,
     status,
 )
-from castellan.lifecycle import CastellanHandle
-from castellan.packing import DEFAULT_FULL_SPAN_CAP, DEFAULT_SPAN_CHARS
+from castellan_mem.lifecycle import CastellanHandle
+from castellan_mem.packing import DEFAULT_FULL_SPAN_CAP, DEFAULT_SPAN_CHARS
 
-ALL_ACTIONS = ["open", "remember", "status", "recall", "get", "flush", "prefetch"]
+ALL_ACTIONS = ["open", "remember", "status", "recall", "get", "flush",
+              "prefetch", "end_session"]
 AT = "2026-12-16T12:00:00Z"
 
 
@@ -120,7 +124,21 @@ async def _remember(handle, caller, key="k1", text="Use PostgreSQL.", **kw):
     )
 
 
-# ---------------------------------------------------------------- remember
+async def test_remove_mutation_requires_distinct_permission() -> None:
+    store = FakeStore()
+    actions = [*ALL_ACTIONS, "mutate_memory"]
+    _policy, caller, _grant, handle = make_handle(store, actions=actions)
+
+    with pytest.raises(AccessDenied):
+        await mutate_memory(
+            handle,
+            caller,
+            action="remove",
+            target="note-1",
+            content="remove this note",
+        )
+
+
 
 async def test_remember_durable_with_provenance_metadata() -> None:
     store = FakeStore()
@@ -463,7 +481,7 @@ def test_pack_injection_custom_arguments_byte_identical() -> None:
 # ----------------------------------------------------------------- prefetch
 
 def test_prefetch_settings_bound_at_open_with_legacy_defaults() -> None:
-    from castellan._prefetch import _PrefetchSettings
+    from castellan_mem._prefetch import _PrefetchSettings
 
     _p, _c, _g, handle = make_handle(FakeStore())
     assert handle._prefetch_settings == _PrefetchSettings()
@@ -550,3 +568,85 @@ async def test_remember_embed_failure_commits_unindexed_honestly() -> None:
     assert store.rows[("owner-a", "notes", "k1")]["has_embedding"] is False
     resolved = await status(handle, caller, receipt=written.receipt)
     assert resolved.retrieval == "available"
+
+
+async def test_end_session_drains_but_keeps_shared_handle_open() -> None:
+    store = FakeStore()
+    _p, caller, _g, handle = make_handle(store)
+
+    class Drain:
+        async def drain(self, deadline_s):
+            return type("DrainResult", (), {"joined": True, "pending": 0})()
+
+    class Extraction:
+        async def flush_session(self, owner, session_id):
+            assert owner == "owner-a"
+            assert session_id == "session-1"
+            return {"flushed": 2, "work_jobs": 1}
+
+    handle._write_engine = Drain()
+    handle._extraction_engine = Extraction()
+    result = await end_session(
+        handle, caller, session_id="session-1", timeout_ms=1000)
+
+    assert isinstance(result, EndSessionResult)
+    assert result.to_dict() == {
+        "status": "complete",
+        "session_id": "session-1",
+        "drain_joined": True,
+        "extraction_flushed": 2,
+        "work_jobs": 1,
+        "pending_writes": 0,
+        "timed_out": False,
+    }
+    assert handle.is_open
+
+
+async def test_end_session_timeout_is_incomplete_and_retryable() -> None:
+    store = FakeStore()
+    _p, caller, _g, handle = make_handle(store)
+
+    class Drain:
+        async def drain(self, deadline_s):
+            return type("DrainResult", (), {"joined": False, "pending": 3})()
+
+    handle._write_engine = Drain()
+    result = await end_session(
+        handle, caller, session_id="session-1", timeout_ms=1)
+
+    assert result.status == "incomplete"
+    assert result.pending_writes == 3
+    assert result.timed_out
+    assert handle.is_open
+
+
+async def test_end_session_requires_its_own_permission() -> None:
+    store = FakeStore()
+    actions = ["open", "remember"]
+    _p, caller, _g, handle = make_handle(store, actions=actions)
+    with pytest.raises(AccessDenied):
+        await end_session(handle, caller, session_id="session-1", timeout_ms=1000)
+
+
+async def test_end_session_worker_failure_is_incomplete_not_a_timeout() -> None:
+    store = FakeStore()
+    _p, caller, _g, handle = make_handle(store)
+
+    class Drain:
+        async def drain(self, deadline_s):
+            return type("DrainResult", (), {"joined": True, "pending": 0})()
+
+    class BrokenExtraction:
+        async def flush_session(self, owner, session_id):
+            raise RuntimeError("worker failed")
+
+    handle._write_engine = Drain()
+    handle._extraction_engine = BrokenExtraction()
+    result = await end_session(
+        handle, caller, session_id="session-1", timeout_ms=1000)
+
+    assert result.status == "incomplete"
+    assert not result.timed_out
+    assert result.reason == "worker_failure"
+    assert result.to_dict()["reason"] == "worker_failure"
+    assert handle.is_open

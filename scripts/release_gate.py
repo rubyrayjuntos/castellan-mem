@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from email.parser import Parser
 from pathlib import Path
 from typing import TextIO
 from urllib.parse import unquote, urlsplit
@@ -100,6 +101,108 @@ REQUIRED_WHEEL_MEMBERS = (
 )
 
 
+_REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]|[A-Za-z0-9]")
+_SPECIFIER_CLAUSE = re.compile(r"(===?|~=|!=|<=?|>=?)[^,;\s]+")
+
+
+def _requirement_parts(raw: str) -> tuple[str, str, bool]:
+    """Split a Requires-Dist value into (PEP 503 name, specifier, has marker).
+
+    Stdlib-only by design: this module also runs in bare CI interpreters (the
+    wheel job's host python) where ``packaging`` is not installed, so the split
+    inspection cannot import it. The parse is fail-closed — anything that does
+    not match the PEP 508 shape raises ValueError, as ``packaging`` would —
+    and the specifier is returned whitespace-free, matching
+    ``str(SpecifierSet)`` for the values setuptools writes.
+    """
+    head, semicolon, marker = raw.partition(";")
+    if semicolon and not marker.strip():
+        raise ValueError(f"requirement has an empty marker: {raw!r}")
+    text = head.strip()
+    match = _REQUIREMENT_NAME.match(text)
+    if match is None:
+        raise ValueError(f"unparseable requirement: {raw!r}")
+    name = re.sub(r"[-_.]+", "-", match.group(0)).lower()
+    rest = text[match.end():].strip()
+    if rest.startswith("["):
+        closing = rest.find("]")
+        if closing < 0:
+            raise ValueError(f"unparseable requirement extras: {raw!r}")
+        rest = rest[closing + 1:].strip()
+    if rest.startswith("(") and rest.endswith(")"):
+        rest = rest[1:-1].strip()
+    if rest.startswith("@"):
+        specifier = ""  # direct URL reference: no version specifier
+    else:
+        specifier = re.sub(r"\s+", "", rest)
+        if specifier and not all(
+            _SPECIFIER_CLAUSE.fullmatch(clause) for clause in specifier.split(",")
+        ):
+            raise ValueError(f"unparseable requirement specifier: {raw!r}")
+    return name, specifier, bool(semicolon)
+
+
+def inspect_split_wheels(paths: list[Path]) -> tuple[Path, Path]:
+    """Validate artifact ownership, exact dependency and core independence."""
+    if len(paths) != 2:
+        raise ValueError("expected exactly two built wheels")
+    artifacts = {}
+    for path in paths:
+        with ZipFile(path) as archive:
+            names = archive.namelist()
+            metadata = [n for n in names if n.endswith(".dist-info/METADATA")]
+            if len(metadata) != 1:
+                raise ValueError("wheel requires one distribution metadata file")
+            info = Parser().parsestr(archive.read(metadata[0]).decode())
+            name = info["Name"]
+            if name not in {"castellan-mem", "hermes-librarian"} or name in artifacts:
+                raise ValueError("unexpected or duplicate wheel distribution")
+            payload = {n for n in names if not n.endswith("/") and ".dist-info/" not in n}
+            prefixes = ("castellan_mem/",) if name == "castellan-mem" else ("hermes_librarian/", "hermes_memory/")
+            if not payload or any(not n.startswith(prefixes) for n in payload):
+                raise ValueError("wheel contains files outside its owned packages")
+            artifacts[name] = (path, info, payload)
+    core, adapter = artifacts["castellan-mem"], artifacts["hermes-librarian"]
+    if core[2] & adapter[2]:
+        raise ValueError("wheel payloads overlap")
+    if core[1]["Version"] != adapter[1]["Version"]:
+        raise ValueError("core and adapter versions differ")
+    requirements = [_requirement_parts(raw) for raw in adapter[1].get_all("Requires-Dist", [])]
+    pins = [parts for parts in requirements if parts[0] == "castellan-mem"]
+    if len(pins) != 1 or pins[0][2] or pins[0][1] != "==" + core[1]["Version"]:
+        raise ValueError("adapter must pin the exact core version")
+    for raw in core[1].get_all("Requires-Dist", []):
+        if _requirement_parts(raw)[0] in {"hermes-librarian", "hermes-agent", "hermes-memory"}:
+            raise ValueError("core depends on a Hermes distribution")
+    required = {"castellan_mem/__init__.py", "castellan_mem/_bundle/build_info.json",
+                "castellan_mem/_bundle/sql/migrations/V1__vector_age.sql",
+                "castellan_mem/_bundle/modules/reference/manifest.yaml"}
+    if not required <= core[2]:
+        raise ValueError("core wheel lacks runtime assets")
+    with ZipFile(core[0]) as archive:
+        if any(n.endswith(".dist-info/entry_points.txt") for n in archive.namelist()):
+            raise ValueError("core wheel must not register adapter entry points")
+    inspect_wheel(adapter[0])
+    return core[0], adapter[0]
+
+
+CORE_SMOKE = r"""
+import importlib.abc
+import sys
+class NoHermes(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split('.')[0] in {'hermes_librarian', 'hermes_memory', 'hermes_agent', 'castellan'}:
+            raise ImportError('core attempted a host import: ' + fullname)
+sys.meta_path.insert(0, NoHermes())
+import castellan_mem
+from castellan_mem import open_castellan
+assert callable(open_castellan)
+assert castellan_mem.__file__
+assert not any(n.startswith(('hermes_librarian', 'hermes_memory', 'hermes_agent')) for n in sys.modules)
+print('PASS isolated core import')
+"""
+
+
 def inspect_wheel(path: Path) -> None:
     """Fail if the artifact loses provider discovery or lifecycle commands."""
     with ZipFile(path) as archive:
@@ -159,11 +262,11 @@ def _stage_source(repo: Path, destination: Path) -> None:
     # by the LongMemEval artifact-exception check.
     allowed = {
         "src", "tests", "scripts", "sql", "docs", ".github", "skills", "docker",
-        "ui", "legacy", "desktop-plugins", "modules", "launch",
+        "ui", "legacy", "desktop-plugins", "modules", "launch", "packaging",
     }
     allowed |= {
-        "pyproject.toml", "setup.py", "hermes_build_info.py", "README.md",
-        "RELEASE_CRITERIA.md", "RELEASING.md", "CONTRIBUTING.md", "LICENSE",
+        "pyproject.toml", "setup.py", "MANIFEST.in", "hermes_build_info.py", "README.md",
+        "RELEASE_CRITERIA.md", "RELEASING.md", "CONTRIBUTING.md", "AGENTS.md", "LICENSE",
         ".env.example", ".gitignore",
     }
     ignored = shutil.ignore_patterns(
@@ -220,6 +323,8 @@ def run_static(repo: Path, *, runner=subprocess_runner, output: TextIO = sys.std
             ("pytest (non-integration; no migrations)", [python, "-m", "pytest", "-q"]),
             ("ruff (CI release scope)", [python, "-m", "ruff", "check", "src", "tests", "scripts/release_gate.py"]),
             ("mypy (declared scope)", [python, "-m", "mypy"]),
+            ("stage standalone core", [python, "packaging/build_core.py", "--output", str(root / "core")]),
+            ("core wheel (offline)", [python, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "--wheel-dir", str(dist), str(root / "core")]),
             ("wheel (offline)", [python, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "--wheel-dir", str(dist), "."]),
         ]
         print("Static gate: disposable source, HOME and Hermes home; child output withheld for privacy.", file=output)
@@ -241,16 +346,25 @@ def run_static(repo: Path, *, runner=subprocess_runner, output: TextIO = sys.std
                 status = run(label, argv)
                 if status:
                     return status
-            wheels = list(dist.glob("*.whl"))
-            if len(wheels) != 1:
-                raise GateError("expected exactly one built wheel")
-            inspect_wheel(wheels[0])
+            core_wheel, adapter_wheel = inspect_split_wheels(list(dist.glob("*.whl")))
+            core_smoke = (
+                "import sys; sys.path.insert(0, " + repr(str(core_wheel)) + "); " + CORE_SMOKE
+                + "\nassert castellan_mem.__file__.startswith(" + repr(str(core_wheel)) + ")\n"
+            )
+            status = run("isolated core import", [python, "-I", "-c", core_smoke])
+            if status:
+                return status
+            site = root / "installed"
+            status = run("install local split wheels (offline)", [python, "-m", "pip", "install", "--no-index", "--no-deps", "--target", str(site), str(core_wheel), str(adapter_wheel)])
+            if status:
+                return status
             print("PASS wheel entry-point metadata", file=output)
             # A fresh interpreter imports from the artifact, not the source tree.
             smoke = (
-                "import sys; sys.path.insert(0, " + repr(str(wheels[0])) + "); "
-                "import hermes_librarian; "
-                "assert '.whl/' in hermes_librarian.__file__; "
+                "import sys; sys.path.insert(0, " + repr(str(site)) + "); "
+                "import hermes_librarian, castellan_mem; "
+                "assert castellan_mem.__file__.startswith(" + repr(str(site)) + "); "
+                "assert hermes_librarian.__file__.startswith(" + repr(str(site)) + "); "
                 "providers=[]; "
                 "ctx=type('Context', (), {'register_memory_provider': lambda self, p: providers.append(p)})(); "
                 "hermes_librarian.register(ctx); "
@@ -262,7 +376,7 @@ def run_static(repo: Path, *, runner=subprocess_runner, output: TextIO = sys.std
             # non-listening placeholder so the fail-closed DSN check is satisfied
             # without any real target.
             smoke_env = {**env, "HYBRID_AGE_DSN": "postgresql://127.0.0.1:1/hermes_release_gate_smoke"}
-            status = run("wheel provider registration", [python, "-c", smoke], env_override=smoke_env)
+            status = run("wheel provider registration", [python, "-I", "-c", smoke], env_override=smoke_env)
             if status:
                 return status
         except (GateError, ValueError, configparser.Error, OSError):

@@ -14,11 +14,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import _extraction as core
-from castellan import _model_extract as core_model
-from castellan import _quantities as core_q
-from castellan import _work_status as core_work
-from castellan._extraction_jobs import should_enqueue_model as core_gate
+from castellan_mem import _extraction as core
+from castellan_mem import _model_extract as core_model
+from castellan_mem import _quantities as core_q
+from castellan_mem import _work_status as core_work
+from castellan_mem._extraction_jobs import should_enqueue_model as core_gate
 from hermes_librarian import model_extract as legacy_model
 from hermes_librarian import quantities as legacy_q
 from hermes_librarian import work_status as legacy_work

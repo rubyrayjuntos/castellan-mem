@@ -1,6 +1,6 @@
 """PR 4b (CAP-025): differential property tests, core vs legacy ingest.
 
-Pure helpers extracted to castellan._ingest_docs / _age_cypher must match
+Pure helpers extracted to castellan_mem._ingest_docs / _age_cypher must match
 legacy hermes_librarian.ingest / age_cypher exactly, including chunk_text
 no-character-loss. 200 examples each.
 """
@@ -11,8 +11,8 @@ from pathlib import Path
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import _age_cypher as core_cy
-from castellan import _ingest_docs as core
+from castellan_mem import _age_cypher as core_cy
+from castellan_mem import _ingest_docs as core
 from hermes_librarian import age_cypher as legacy_cy
 from hermes_librarian import ingest as legacy
 

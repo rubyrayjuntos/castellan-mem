@@ -22,9 +22,9 @@ from uuid import uuid4
 
 import pytest
 
-from castellan._ingest import WriteEngine, _IngestSettings, build_turn_items
-from castellan.embedding import Embedder
-from castellan.storage import _StorageContext
+from castellan_mem._ingest import WriteEngine, _IngestSettings, build_turn_items
+from castellan_mem.embedding import Embedder, warm_local_embedder
+from castellan_mem.storage import _StorageContext
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.provider import HermesLibrarianMemoryProvider
 from hermes_librarian.store import Store
@@ -105,6 +105,12 @@ async def test_core_ingest_matches_legacy_drain(guarded_target, tmp_path):
     bob = f"pr3-bob-{key}"
     embedder = Embedder("", "nomic-embed-text",
                         cache_dir=str(tmp_path / "models"))
+    # Download the model into the disposable cache before any timed
+    # section. Otherwise the first drain embed pays the download inside
+    # the 30-second stop budget, and a slow download reads as a drain
+    # that never joins.
+    await asyncio.to_thread(
+        warm_local_embedder, cache_dir=str(tmp_path / "models"))
     pool = await asyncpg.create_pool(guarded_target, min_size=1, max_size=4)
     core_store = _StorageContext(
         pool, "hermes_knowledge", "nomic-embed-text", 768, 100)
@@ -125,7 +131,7 @@ async def test_core_ingest_matches_legacy_drain(guarded_target, tmp_path):
             for item in items:
                 result = await engine.enqueue(item)
                 assert result.status == "admitted", result
-        from castellan._ingest import build_memory_item
+        from castellan_mem._ingest import build_memory_item
         mem_item = build_memory_item(
             core_owner, f"pr3-{key}-core", "add", "memory",
             "The Zyzzogeton key lives under the blue pot.", {})

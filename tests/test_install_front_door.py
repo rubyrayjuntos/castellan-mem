@@ -45,6 +45,18 @@ def test_plugin_skill_config_follows_database_setup_and_is_idempotent(tmp_path, 
     ))
     monkeypatch.setattr(install_cli.shutil, "which", lambda cmd, *args, **kwargs: "/usr/bin/docker" if cmd == "docker" else None)
     monkeypatch.setattr(install_cli, "ensure_local_embed_model", lambda model_name: None)
+
+    def fake_companion_core_wheel(export: Path, version: str) -> Path:
+        # The companion build runs through the stubbed subprocess below and
+        # would produce no wheel; stub the builder at its boundary, as
+        # tests/test_install_split.py does (the builder itself is covered there).
+        artifacts = export / ".install-wheels"
+        artifacts.mkdir(exist_ok=True)
+        wheel = artifacts / f"castellan_mem-{version}-py3-none-any.whl"
+        wheel.write_bytes(b"")
+        return wheel
+
+    monkeypatch.setattr(install_cli, "build_core_wheel", fake_companion_core_wheel)
     events: list[str] = []
     real_run = subprocess.run
 

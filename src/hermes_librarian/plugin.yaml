@@ -6,6 +6,7 @@ name: hermes-librarian
 version: 1.9.0
 description: Postgres + pgvector + Apache AGE memory provider for Hermes
 pip_dependencies:
+  - "castellan-mem==1.9.0"
   - "psycopg[binary]>=3.0"
   - "asyncpg>=0.29"
   - "openai>=1.0"

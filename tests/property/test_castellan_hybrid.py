@@ -11,11 +11,11 @@ from __future__ import annotations
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import _claim_walk as core_walk
-from castellan import _entities as core_entities
-from castellan import _fusion as core_fusion
-from castellan import _retrieve_hybrid as core_hybrid
-from castellan.storage import _parse_pgvector as core_parse
+from castellan_mem import _claim_walk as core_walk
+from castellan_mem import _entities as core_entities
+from castellan_mem import _fusion as core_fusion
+from castellan_mem import _retrieve_hybrid as core_hybrid
+from castellan_mem.storage import _parse_pgvector as core_parse
 from hermes_librarian import claim_walk as legacy_walk
 from hermes_librarian import entities as legacy_entities
 from hermes_librarian import fusion as legacy_fusion

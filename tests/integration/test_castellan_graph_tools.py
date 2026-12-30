@@ -20,7 +20,7 @@ from uuid import uuid4
 
 import pytest
 
-from castellan import (
+from castellan_mem import (
     AuthorityPolicy,
     CastellanConfig,
     get_memory,
@@ -29,12 +29,12 @@ from castellan import (
     search_memory,
     set_module_enabled_op,
 )
-from castellan._expand import expand_paths
-from castellan._modules import modules_snapshot as core_modules_snapshot
-from castellan._tools import memory_get_core, memory_search_core
-from castellan._walk import WalkHypothesis as CoreWalkHypothesis
-from castellan.errors import AccessDenied
-from castellan.storage import _StorageContext
+from castellan_mem._expand import expand_paths
+from castellan_mem._modules import modules_snapshot as core_modules_snapshot
+from castellan_mem._tools import memory_get_core, memory_search_core
+from castellan_mem._walk import WalkHypothesis as CoreWalkHypothesis
+from castellan_mem.errors import AccessDenied
+from castellan_mem.storage import _StorageContext
 from hermes_librarian.embed import vec_to_literal
 from hermes_librarian.module_view import modules_snapshot as legacy_modules_snapshot
 from hermes_librarian.walk import WalkHypothesis
@@ -266,7 +266,7 @@ async def test_inspection_and_modules_matched(guarded_config, tmp_path, db_pool,
         # Module enable flip on a temp manifest (filesystem only).
         import yaml
 
-        from castellan._modules import load_manifest_text
+        from castellan_mem._modules import load_manifest_text
         manifest = tmp_path / "manifest.yaml"
         doc = {
             "name": "reference", "slot": "background", "enabled": False,

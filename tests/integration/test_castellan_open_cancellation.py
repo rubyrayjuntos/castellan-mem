@@ -17,8 +17,8 @@ from urllib.parse import unquote, urlsplit
 
 import pytest
 
-from castellan import AuthorityPolicy, CastellanConfig, open_castellan
-from castellan.errors import SchemaNotReady, StorageUnavailable
+from castellan_mem import AuthorityPolicy, CastellanConfig, open_castellan
+from castellan_mem.errors import SchemaNotReady, StorageUnavailable
 
 pytestmark = pytest.mark.integration
 
@@ -125,7 +125,7 @@ async def test_schema_failure_after_connect_releases_the_pool(
     migrated_db,
     monkeypatch,
 ):
-    import castellan.lifecycle as lifecycle
+    import castellan_mem.lifecycle as lifecycle
 
     async def _fail(pool, store):
         raise SchemaNotReady("simulated post-handoff schema failure")
@@ -154,7 +154,7 @@ async def test_cancellation_after_handoff_releases_every_session(
     migrated_db,
     monkeypatch,
 ):
-    import castellan.lifecycle as lifecycle
+    import castellan_mem.lifecycle as lifecycle
 
     async def _hang(pool, store):
         await asyncio.sleep(3600)

@@ -4,7 +4,7 @@ examples.json / exchange.schema.json are independent synthetic cases. These
 tests drive the real operations and check that every produced response uses
 the contract's status vocabulary and exactly the field shape of the matching
 example response (the schema is closed: additionalProperties=false). They do
-not claim full seven-operation conformance -- see castellan.operations for
+not claim full seven-operation conformance -- see castellan_mem.operations for
 the gaps (no audit capture, so flush is unsettled, never settled).
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from test_castellan_operations import AT, FakeStore, make_handle
 
-from castellan import flush, get, recall, remember, status
+from castellan_mem import flush, get, recall, remember, status
 
 SPEC_DIR = Path(__file__).resolve().parents[1] / "docs" / "specs" / "memory-core" / "v0.1"
 EXAMPLES = json.loads((SPEC_DIR / "examples.json").read_text(encoding="utf-8"))

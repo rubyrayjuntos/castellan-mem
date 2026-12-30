@@ -36,6 +36,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -285,6 +286,8 @@ class Run:
         self.venv = root / "venv"
         self.logs = keep_logs
         self.failures: list[str] = []
+        self.main_spec: str | None = None
+        self.companion_wheel: Path | None = None
         self.seen_known: set[str] = set()
         self.baseline: dict[str, str] = {}
         self.baseline_text: dict[str, str] = {}
@@ -339,11 +342,28 @@ class Run:
                 texts[rel] = (self.home / rel).read_text(encoding="utf-8")
         return texts
 
+    def companion_args(self) -> list[str]:
+        """pip arguments that install the split spec's companion core wheel.
+
+        The wheel goes in as a direct file argument, not via --find-links:
+        the installer reuses a companion only when its installed metadata
+        records a local file as the source (install_cli.installed_core_wheel),
+        which is exactly the documented two-wheel install in
+        docs/ops/install-lifecycle.md. A find-links install leaves no such
+        provenance and the installer's preflight refuses it.
+        """
+        if self.companion_wheel is None:
+            return []
+        return [str(self.companion_wheel)]
+
     # ---------------------------------------------------------------- phases
     def seed(self, hermes_spec: str, first_spec: str) -> None:
         self.sh("create venv", [sys.executable, "-m", "venv", str(self.venv)])
-        result = self.sh("pip install hermes-agent + hermes-memory",
-                         [self.bin("python"), "-m", "pip", "install", hermes_spec, first_spec])
+        argv = [self.bin("python"), "-m", "pip", "install"]
+        if first_spec == self.main_spec:
+            argv += self.companion_args()
+        argv += [hermes_spec, first_spec]
+        result = self.sh("pip install hermes-agent + hermes-memory", argv)
         if not self.check("pip install exit 0", result.returncode == 0):
             raise SystemExit(self.report())
         (self.home / ".hermes").mkdir(parents=True)
@@ -486,7 +506,8 @@ def scenario_upgrade(run: Run, args: argparse.Namespace) -> None:
     marker = run.psql("CREATE TABLE IF NOT EXISTS lifecycle_marker(v text); "
                       "INSERT INTO lifecycle_marker VALUES ('kept');")
     run.check("write a marker row", marker.returncode == 0)
-    result = run.sh("pip install the new release", [run.bin("python"), "-m", "pip", "install", args.spec])
+    result = run.sh("pip install the new release",
+                    [run.bin("python"), "-m", "pip", "install", *run.companion_args(), args.spec])
     run.check("pip upgrade exit 0", result.returncode == 0)
     run.install("hermes-memory-install --yes after upgrade", expect_verify=args.expect_verify)
     kept = run.psql("SELECT v FROM lifecycle_marker;")
@@ -505,6 +526,69 @@ def local_repo_is_full(spec: str) -> bool:
     result = subprocess.run(["git", "-C", path, "rev-parse", "--is-shallow-repository"],
                             capture_output=True, text=True)
     return result.returncode == 0 and result.stdout.strip() == "false"
+
+
+def parse_git_file_spec(spec: str) -> tuple[Path, str] | None:
+    """(repo path, revision) for a ``git+file://<path>@<rev>`` spec, else None."""
+    if not spec.startswith("git+file://"):
+        return None
+    path, at, rev = spec.removeprefix("git+file://").rpartition("@")
+    if not at or not path or not rev:
+        return None
+    return Path(path), rev
+
+
+def build_companion_core(spec: str, work: Path) -> Path | None:
+    """Build the standalone core wheel for a split spec; return the wheel path.
+
+    Since the #382 split, the adapter pins ``castellan-mem`` by exact version,
+    and until the core is published no index can resolve it, so a plain
+    ``pip install <spec>`` fails (PR #445 first CI run, both lifecycle jobs).
+    The harness stages the core from the spec's own tree — the same staging
+    the installer documents in docs/ops/install-lifecycle.md — and installs
+    the wheel alongside the spec; every lifecycle assertion then runs
+    unchanged.
+
+    Returns None when the spec is not a local git spec (an index resolves
+    those) or its tree predates the split (no ``packaging/build_core.py``).
+    A split tree whose companion cannot be built raises SystemExit: the spec
+    cannot install at all, and the run must say so rather than fail later
+    with a resolver error.
+    """
+    parsed = parse_git_file_spec(spec)
+    if parsed is None:
+        return None
+    repo, rev = parsed
+    work.mkdir(parents=True)
+    archive_path = work / "spec.tar"
+    with archive_path.open("wb") as handle:
+        archived = subprocess.run(["git", "-C", str(repo), "archive", rev], stdout=handle)
+    if archived.returncode != 0:
+        raise SystemExit(f"FAIL companion core: git archive of the spec revision {rev} failed")
+    tree = work / "spec-tree"
+    tree.mkdir()
+    with tarfile.open(archive_path) as tar:
+        tar.extractall(tree, filter="data")
+    if not (tree / "packaging" / "build_core.py").is_file():
+        return None
+    # The export has no .git; record the pinned commit like the installer does,
+    # so the core wheel's build provenance names the spec revision.
+    (tree / "HERMES_PIN.json").write_text(
+        json.dumps({"sha": rev, "ref": rev}) + "\n", encoding="utf-8")
+    stage = work / "core-stage"
+    staged = subprocess.run([sys.executable, str(tree / "packaging" / "build_core.py"),
+                             "--output", str(stage)], capture_output=True, text=True)
+    if staged.returncode != 0:
+        raise SystemExit("FAIL companion core: packaging/build_core.py failed for the spec tree")
+    links = work / "core-wheels"
+    wheeled = subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps",
+                              "--wheel-dir", str(links), str(stage)],
+                             capture_output=True, text=True)
+    wheels = sorted(links.glob("castellan_mem-*.whl")) if links.is_dir() else []
+    if wheeled.returncode != 0 or len(wheels) != 1:
+        raise SystemExit("FAIL companion core: building the core wheel for the spec failed")
+    print(f"companion core for the split spec: {wheels[0].name}", flush=True)
+    return wheels[0]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -541,6 +625,8 @@ def main(argv: list[str] | None = None) -> int:
         run = Run(Path(tmp), keep_logs=args.log_dir)
         run.expect_verify = args.expect_verify
         run.scenario = args.scenario
+        run.main_spec = args.spec
+        run.companion_wheel = build_companion_core(args.spec, Path(tmp) / "companion-core")
         if docker_exists("container", CONTAINER) or docker_exists("volume", VOLUME):
             print("Refusing: an installed hermes-memory container or volume already exists.", file=sys.stderr)
             return 2

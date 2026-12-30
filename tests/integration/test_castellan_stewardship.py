@@ -17,7 +17,7 @@ from uuid import uuid4
 
 import pytest
 
-from castellan import (
+from castellan_mem import (
     AuthorityPolicy,
     CastellanConfig,
     compact_concepts,
@@ -28,9 +28,9 @@ from castellan import (
     open_castellan,
     remember,
 )
-from castellan._decision_log import verify_chain
-from castellan._metrics import compute as core_compute
-from castellan._stewardship import _StewardshipSettings
+from castellan_mem._decision_log import verify_chain
+from castellan_mem._metrics import compute as core_compute
+from castellan_mem._stewardship import _StewardshipSettings
 from hermes_librarian.metrics import compute as legacy_compute
 from hermes_librarian.store import Store
 
@@ -137,7 +137,7 @@ async def test_audit_flush_settled_and_capture_off(guarded_config, tmp_path):
 
 
 async def _chain(handle, owner):
-    from castellan._decision_log import fetch_chain, owner_scope_id
+    from castellan_mem._decision_log import fetch_chain, owner_scope_id
     sink = handle._decision_sink
     if sink is not None:
         conn = await sink._connection()

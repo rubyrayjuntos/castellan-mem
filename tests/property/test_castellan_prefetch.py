@@ -13,7 +13,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from castellan import _prefetch as core
+from castellan_mem import _prefetch as core
 from hermes_librarian import provider as legacy_provider
 from hermes_librarian.config import HermesLibrarianConfig
 from hermes_librarian.provider import HermesLibrarianMemoryProvider

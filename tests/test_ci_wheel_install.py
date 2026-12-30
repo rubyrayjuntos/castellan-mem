@@ -44,6 +44,61 @@ def test_build_info_refuses_unknown_and_dirty_ci_wheels(wheel):
         wheel.assess_build_info({"sha": "a" * 40, "dirty": True}, ci=True)
 
 
+def test_split_build_plan_installs_core_alone_then_adapter_and_retains_both(wheel, tmp_path, monkeypatch):
+    # The fake runner covers command ordering and failure propagation without
+    # downloading dependencies; test_release_gate exercises real built artifacts.
+    from test_release_gate import write_core_wheel, write_wheel
+
+    calls = []
+    monkeypatch.setattr(wheel.tempfile, "mkdtemp", lambda **kw: str(tmp_path / "work"))
+    (tmp_path / "work").mkdir()
+
+    def runner(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if "--outdir" in argv:
+            dest = Path(argv[argv.index("--outdir") + 1])
+            if argv[-1].endswith("core-source"):
+                write_core_wheel(dest)
+            else:
+                write_wheel(dest)
+
+    adapter = wheel.build_and_install(tmp_path, runner=runner)
+    assert adapter.name.startswith("hermes_librarian-")
+    assert sorted(p.name.split("-0.")[0] for p in (tmp_path / "dist").glob("*.whl")) == ["castellan_mem", "hermes_librarian"]
+    installs = [argv for argv, _ in calls if "pip" in argv and "install" in argv]
+    assert len(installs) == 3
+    assert installs[1][-1].endswith("castellan_mem-0.1.0-py3-none-any.whl")
+    assert "--find-links" in installs[2]
+    assert installs[2][-2].endswith("hermes_librarian-0.1.0-py3-none-any.whl")
+    smokes = [(argv, kw) for argv, kw in calls if "-c" in argv]
+    assert len(smokes) == 2
+    assert "core-install" in smokes[0][0][0]
+    assert "NoHermes" in smokes[0][0][-1]
+    assert "provider registration failed" in smokes[1][0][-1]
+    assert all("-I" in argv and "PYTHONPATH" not in kw["env"] for argv, kw in smokes)
+    assert not (tmp_path / "work").exists()
+
+
+def test_split_build_failure_does_not_publish_untested_wheels(wheel, tmp_path, monkeypatch):
+    from test_release_gate import write_core_wheel, write_wheel
+
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setattr(wheel.tempfile, "mkdtemp", lambda **kw: str(work))
+
+    def runner(argv, **kwargs):
+        if "--outdir" in argv:
+            dest = Path(argv[argv.index("--outdir") + 1])
+            (write_core_wheel if argv[-1].endswith("core-source") else write_wheel)(dest)
+        if "-c" in argv:
+            raise RuntimeError("smoke failed")
+
+    with pytest.raises(RuntimeError, match="smoke failed"):
+        wheel.build_and_install(tmp_path, runner=runner)
+    assert not (tmp_path / "dist").exists()
+    assert not work.exists()
+
+
 def test_workflows_name_the_free_checks_and_skip_operator_targets():
     root = Path(__file__).resolve().parents[1]
     ci = (root / ".github/workflows/ci.yml").read_text()
