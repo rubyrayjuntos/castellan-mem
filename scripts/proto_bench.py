@@ -557,8 +557,8 @@ async def _run_benchmark(
             artifact_path,
             dataset_sha256=dataset_sha256,
             git_commit=git_sha,
-            # Only a formal run whose verdict is PARITY (PASS) can be release evidence;
-            # REGRESSION (FAIL) and exploratory subsets are logged with release_evidence=false.
+            # Record whether the formal verdict passed; proto_bench runs the legacy v1.8.0
+            # engine and judges by projection, so release_evidence is always false.
             benchmark_ok=verdict == "PARITY (PASS)",
             extra_tags={"tag": tag} if tag else None,
         )
@@ -573,6 +573,7 @@ async def _run_benchmark(
         "projected_gpt4o": proj_gpt4o,
         "mean_recall_at_8": mean_rec,
         "mean_ndcg_at_8": mean_ndcg,
+        "verdict": verdict,
         "artifact_path": str(artifact_path),
         "mlflow_url": mlflow_url,
     }
@@ -611,7 +612,7 @@ def main():
     )
     args = parser.parse_args()
 
-    asyncio.run(
+    result = asyncio.run(
         run_benchmark(
             dsn=args.dsn,
             limit=args.limit,
@@ -623,6 +624,8 @@ def main():
             mlflow_experiment=args.mlflow_experiment,
         )
     )
+    if result.get("verdict") == "REGRESSION (FAIL)":
+        sys.exit(1)
 
 
 if __name__ == "__main__":

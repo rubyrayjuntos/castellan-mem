@@ -76,9 +76,11 @@ def test_any_failing_write_step_raises(log, tmp_path_factory, step, qualificatio
 # --- Gap 2: every attempt recorded -----------------------------------------------------
 
 def test_attempt_started_before_work_and_completed_in_same_run(log, tmp_path):
-    path = _saved_or_synthetic(tmp_path)
+    doc = _paired_doc()
+    doc["meta"]["mode"] = "full"
+    path = _write(tmp_path, doc)
     with FakeMLflow() as fake:
-        with log.recorded_attempt(benchmark="paired", mode="canary", tracking_uri=fake.uri,
+        with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri,
                                   git_commit="a" * 40) as attempt:
             assert len(fake.runs) == 1
             run = fake.runs[attempt.run_id]
@@ -284,3 +286,193 @@ def test_registry_blocks_replays_pipeline_checks_but_keeps_history(reg):
     assert reg.evidence_problem(_run("FINISHED", replay="true")) is not None
     # completed live attempt
     assert reg.evidence_problem(_run("FINISHED", attempt_status="completed", release_evidence="true")) is None
+
+
+# --- Hole 1: verify contents before FINISHED / release_evidence=true, read back all tags ---
+
+def _proto_doc(mode="full", verdict="PARITY (PASS)"):
+    return {
+        "git_commit": "b" * 40, "git_branch": "x", "engine": "v1.8.0-legacy", "run_flavor": mode,
+        "questions_count": 1, "summary": {"mean_recall_at_8": 0.5, "verdict": verdict},
+        "results": [{"question_id": "q1", "question_type": "multi-session", "latency_ms": 5.0,
+                     "turn_ids_retrieved": [1], "recall_at_k": 0.5, "ndcg_at_k": 0.5, "mrr": 0.5,
+                     "window_hit": False}],
+    }
+
+
+def _paired_full_doc():
+    doc = _paired_doc()
+    doc["meta"]["mode"] = "full"
+    return doc
+
+
+def test_failed_metric_readback_with_unreachable_fail_never_leaves_acceptable_run(log, reg, tmp_path):
+    path = _write(tmp_path, _paired_full_doc())
+    with FakeMLflow(corrupt_readback=True) as fake:
+        fake.fail_writes_after_corrupt_readback = True
+        with pytest.raises(log.MLflowLogError):
+            with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri) as attempt:
+                attempt.complete(path)
+        run = next(iter(fake.runs.values()))
+        tags = _tags(run)
+        assert run["info"]["status"] == "RUNNING"
+        assert tags["release_evidence"] == "false"
+        assert tags["attempt_status"] != "completed"
+        assert reg.evidence_problem(run) is not None
+
+
+@settings(max_examples=20, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(bad_tag=st.sampled_from([
+    "benchmark_kind", "results_sha256", "paired_verdict", "arms", "git_commit",
+    "mode", "latency_note", "run_class", "attempt_id", "attempt_benchmark", "benchmark_ok",
+]))
+def test_corrupted_any_tag_fails_readback_and_never_leaves_acceptable_run(log, reg, tmp_path_factory, bad_tag):
+    tmp_path = tmp_path_factory.mktemp("tag")
+    path = _write(tmp_path, _paired_full_doc())
+    with FakeMLflow() as fake:
+        fake.corrupt_tag = bad_tag
+        fake.fail_writes_after_corrupt_readback = True
+        with pytest.raises(log.MLflowLogError):
+            with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri) as attempt:
+                attempt.complete(path)
+        run = next(iter(fake.runs.values()))
+        tags = _tags(run)
+        assert run["info"]["status"] == "RUNNING"
+        assert tags["release_evidence"] == "false"
+        assert tags["attempt_status"] != "completed"
+        assert reg.evidence_problem(run) is not None
+
+
+def test_standalone_logger_reads_back_all_tags(log, tmp_path):
+    path = _write(tmp_path, _paired_full_doc())
+    with FakeMLflow() as fake:
+        fake.corrupt_tag = "paired_verdict"
+        with pytest.raises(log.MLflowLogError, match="tag"):
+            log.log_results_file(path, tracking_uri=fake.uri)
+
+
+# --- Hole 2: body returns normally or SystemExit(0) without completing -----------------
+
+def test_normal_return_without_complete_marks_failed_and_raises(log, reg):
+    with FakeMLflow() as fake:
+        with pytest.raises(log.MLflowLogError):
+            with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri):
+                pass
+        assert len(fake.runs) == 1
+        run = next(iter(fake.runs.values()))
+        assert run["info"]["status"] == "FAILED"
+        assert _tags(run)["attempt_status"] == "failed"
+        assert _tags(run)["release_evidence"] == "false"
+        assert reg.evidence_problem(run) is not None
+
+
+@settings(max_examples=10, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(code=st.sampled_from([0, None, 1, 2, "early-exit"]))
+def test_system_exit_without_complete_always_marks_failed_and_fails_caller(log, reg, code):
+    with FakeMLflow() as fake:
+        expected = log.MLflowLogError if code in (0, None) else SystemExit
+        with pytest.raises(expected):
+            with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri):
+                raise SystemExit(code)
+        assert len(fake.runs) == 1
+        run = next(iter(fake.runs.values()))
+        assert run["info"]["status"] == "FAILED"
+        assert _tags(run)["attempt_status"] == "failed"
+        assert _tags(run)["release_evidence"] == "false"
+        assert reg.evidence_problem(run) is not None
+
+
+def test_system_exit_zero_after_complete_stays_completed(log, tmp_path):
+    path = _write(tmp_path, _paired_full_doc())
+    with FakeMLflow() as fake:
+        with pytest.raises(SystemExit) as exc:
+            with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri) as attempt:
+                attempt.complete(path)
+                raise SystemExit(0)
+        assert exc.value.code == 0
+        run = next(iter(fake.runs.values()))
+        assert run["info"]["status"] == "FINISHED"
+        assert _tags(run)["attempt_status"] == "completed"
+
+
+# --- Hole 3: narrow release_evidence rule (paired + full + benchmark_ok only) ----------
+
+@settings(max_examples=32, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    kind=st.sampled_from(["paired", "proto"]),
+    mode=st.sampled_from(["full", "canary", "limit10"]),
+    benchmark_ok=st.booleans(),
+)
+def test_only_passing_full_paired_is_release_evidence(log, reg, tmp_path_factory, kind, mode, benchmark_ok):
+    tmp_path = tmp_path_factory.mktemp("ev")
+    if kind == "paired":
+        doc = _paired_doc()
+        doc["meta"]["mode"] = mode
+    else:
+        verdict = "PARITY (PASS)" if benchmark_ok and mode in ("full", "canary") else (
+            "REGRESSION (FAIL)" if mode in ("full", "canary") else "EXPLORATORY (NO VERDICT)"
+        )
+        doc = _proto_doc(mode=mode, verdict=verdict)
+    path = _write(tmp_path, doc)
+    with FakeMLflow() as fake:
+        with log.recorded_attempt(benchmark=kind, mode=mode, tracking_uri=fake.uri) as attempt:
+            info = attempt.complete(path, benchmark_ok=benchmark_ok)
+        run = fake.runs[info["run_id"]]
+        tags = _tags(run)
+        should_be_evidence = (kind == "paired" and mode == "full" and benchmark_ok)
+        assert info["release_evidence"] is should_be_evidence
+        assert tags["release_evidence"] == ("true" if should_be_evidence else "false")
+        if should_be_evidence:
+            assert reg.evidence_problem(run) is None
+        else:
+            assert reg.evidence_problem(run) is not None
+
+
+def test_registry_refuses_canary_and_new_proto_even_without_release_evidence_tag(reg):
+    # A 30-question canary alone must never be registered/promoted as full release evidence.
+    assert reg.evidence_problem(_run("FINISHED", mode="canary", benchmark_kind="paired")) is not None
+    assert reg.evidence_problem(_run("FINISHED", historical="true", mode="canary",
+                                     import_kind="accepted_mvp_paired")) is not None
+    assert reg.evidence_problem(_run("FINISHED", run_flavor="canary", verdict="REGRESSION (FAIL)",
+                                     historical="true")) is not None
+    # A new legacy-engine proto run (not historical) must never be registered/promoted.
+    assert reg.evidence_problem(_run("FINISHED", benchmark_kind="proto", mode="full")) is not None
+    # Historical full runs (including champion 9a29df58 and v1.8.0 baseline) remain allowed.
+    assert reg.evidence_problem(_run("FINISHED", historical="true", mode="full",
+                                     import_kind="accepted_mvp_paired")) is None
+    assert reg.evidence_problem(_run("FINISHED", historical="true", run_flavor="full",
+                                     verdict="PARITY (PASS)",
+                                     import_kind="copied_from_tokyo_eye_mlflow")) is None
+
+
+# --- Hole 4: proto_bench.py exits non-zero on REGRESSION (FAIL) ------------------------
+
+def test_proto_bench_exits_nonzero_on_regression(monkeypatch):
+    spec = importlib.util.spec_from_file_location("proto_bench_under_test", ROOT / "scripts/proto_bench.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+
+    async def fake_run(**kwargs):
+        return {"verdict": "REGRESSION (FAIL)"}
+
+    monkeypatch.setattr(mod, "run_benchmark", fake_run)
+    monkeypatch.setattr(sys, "argv", ["proto_bench.py", "--canary", "--no-mlflow"])
+    with pytest.raises(SystemExit) as exc:
+        mod.main()
+    assert exc.value.code != 0
+
+
+def test_proto_bench_exits_zero_on_parity_or_exploratory(monkeypatch):
+    spec = importlib.util.spec_from_file_location("proto_bench_under_test2", ROOT / "scripts/proto_bench.py")
+    mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(mod)
+
+    for verdict in ("PARITY (PASS)", "EXPLORATORY (NO VERDICT)"):
+        async def fake_run(**kwargs):
+            return {"verdict": verdict}
+
+        monkeypatch.setattr(mod, "run_benchmark", fake_run)
+        monkeypatch.setattr(sys, "argv", ["proto_bench.py", "--canary", "--no-mlflow"])
+        mod.main()  # should not raise SystemExit(non-zero)

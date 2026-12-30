@@ -28,8 +28,11 @@ All three use only the Python standard library and talk to MLflow over HTTP.
 ## Attempts and failures
 
 Each benchmark attempt is recorded in MLflow before work starts (run `RUNNING`,
-`attempt_status=started`) and finished in the same run (`FINISHED`, `attempt_status=completed`).
-Crashes, Ctrl-C and catchable termination signals mark the run `FAILED`; a SIGKILL leaves it
-visibly `RUNNING`. Any MLflow write or read-back failure fails the benchmark with a non-zero
-exit, with or without `--qualification`. `--no-mlflow` is a development opt-out and marks the
-result as not release evidence. See `AGENTS.md` in this folder for details.
+`attempt_status=started`), verified by full read-back while still `RUNNING`, and only then
+finalized in the same run (`FINISHED`, `attempt_status=completed`). Crashes, returning or
+exiting without completing, Ctrl-C and catchable termination signals mark the run `FAILED`; a
+SIGKILL leaves it visibly `RUNNING`. Any MLflow write or read-back failure fails the benchmark
+with a non-zero exit, with or without `--qualification`. Only a passing full 500-question
+paired run gets `release_evidence=true`; canaries and legacy `proto_bench.py` runs get
+`release_evidence=false`. `--no-mlflow` is a development opt-out and marks the result as not
+release evidence. See `AGENTS.md` in this folder for details.

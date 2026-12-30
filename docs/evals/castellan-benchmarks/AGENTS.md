@@ -148,35 +148,41 @@ How benchmark attempts are recorded:
 - Before any benchmark work, the script creates one MLflow run with status `RUNNING` and tag
   `attempt_status=started`, and reads it back. If that cannot be done, the benchmark does not
   start and exits non-zero.
-- When the benchmark finishes, its results, metrics and per-question tables are logged into that
-  same run, which is then `FINISHED` with `attempt_status=completed`. One attempt is one run.
-- If the benchmark crashes, is interrupted with Ctrl-C, or gets SIGTERM, SIGHUP or SIGQUIT, the
-  run is marked `FAILED` with `attempt_status=failed`. The failure record holds only the
+- When the benchmark finishes, its results, metrics, tags and per-question tables are logged
+  into that same run and read back in full (every metric, param, tag and artifact) while the run
+  is still `RUNNING` with `attempt_status=verifying` and `release_evidence=false`. Only after
+  read-back succeeds does the run transition to `FINISHED`, `attempt_status=completed`, and
+  (when eligible) `release_evidence=true`, followed by a final read-back. One attempt is one run.
+- If the benchmark crashes, returns or exits with status 0 without completing its attempt, is
+  interrupted with Ctrl-C, or gets SIGTERM, SIGHUP or SIGQUIT, the run is marked `FAILED` with
+  `attempt_status=failed` and the caller exits non-zero. The failure record holds only the
   exception class (or signal name), the stage and a SHA-256 of the traceback, never the
   exception message. A SIGKILL cannot be caught, so it leaves the run `RUNNING` with
   `attempt_status=started`, which is visibly unfinished.
 - Any failure to write or read back MLflow evidence fails the run with a non-zero exit, with or
   without `--qualification`. `--qualification` is still accepted but no longer changes anything.
-  If MLflow stops accepting writes during the run, the attempt cannot be marked failed and stays
-  visibly unfinished (`RUNNING`).
-- `release_evidence=true` only on a completed attempt whose benchmark passed and that is not
-  exploratory. Failed, unfinished, exploratory and failed-verdict attempts get
-  `release_evidence=false`. The registry refuses to register a version or challenger from, or
-  promote, a run that is not `FINISHED`, whose `attempt_status` is not `completed`, or that is
-  marked `release_evidence=false` or `benchmark_ok=false`.
+  Because contents are verified before `FINISHED` and `release_evidence=true`, a failed
+  verification cannot leave an acceptable evidence run behind even if MLflow stops accepting
+  writes before `fail()` runs.
+- Narrow release-evidence rule (BETA-07): `release_evidence=true` is set ONLY on a completed,
+  passing full 500-question paired benchmark (`benchmark_kind=paired`, `mode=full`,
+  `benchmark_ok=true`). Paired 30-question canaries (`mode=canary`) are logged as fast
+  pre-checks with `release_evidence=false` so a canary alone cannot be mistaken for the full
+  500-question benchmark. `scripts/proto_bench.py` runs the legacy v1.8.0 engine and judges by a
+  calibrated projection, so it always gets `release_evidence=false` (and exits non-zero on
+  `REGRESSION (FAIL)`).
 - `--no-mlflow` is a development opt-out. It records nothing and writes a sidecar file
   `<results>.not-release-evidence.txt` next to the results. Such a result is not release evidence.
 - Runs logged by the standalone logger (`castellan_mlflow_log.py`) from a saved file are new runs
   of that file, not benchmark attempts. They are always tagged `replay=true`,
   `logged_by=standalone_logger` and `release_evidence=false`, even without `--replay-of`.
-- `scripts/proto_bench.py` sets `benchmark_ok` from its verdict: only `PARITY (PASS)` can be
-  release evidence. `REGRESSION (FAIL)` and exploratory subsets are logged with
-  `release_evidence=false`.
-- The registry also refuses runs tagged `replay=true`, `logged_by=standalone_logger`,
-  `release_result=false` or `pipeline_check`. Existing historical runs, including the champion
-  `9a29df58` (history run, `historical=true`), have none of these tags and stay usable.
-  Limit: a run logged by the old code before this change, with none of these tags, is judged by
-  status only.
+- The registry refuses to register a version or challenger from, or promote, any run that is not
+  `FINISHED`, whose `attempt_status` is not `completed`, or that has `release_evidence=false`,
+  `benchmark_ok=false`, `replay=true`, `logged_by=standalone_logger`, `release_result=false`,
+  `pipeline_check`, a non-historical `benchmark_kind=proto`, a `mode`/`run_flavor` other than
+  `full`, or a `verdict` other than `PARITY (PASS)`. Existing historical full runs, including
+  the champion `9a29df58` (`f6481fb8`, `mode=full`, `historical=true`) and the v1.8.0 baseline
+  (`d0725e84`, `run_flavor=full`, `historical=true`), stay usable.
 
 Paired benchmark notes:
 

@@ -351,6 +351,10 @@ def _log(client: _Client, payload: dict, experiment: str) -> dict:
     for k, v in payload["params"].items():
         if got_params.get(k) != str(v):
             raise MLflowLogError(f"read-back mismatch for param {k}")
+    got_tags = {t["key"]: t["value"] for t in stored["data"].get("tags", [])}
+    for k, v in tags.items():
+        if got_tags.get(k) != str(v):
+            raise MLflowLogError(f"read-back mismatch for tag {k}")
     for path, data in payload["artifacts"].items():
         if client.download(run_id, path) != data:
             raise MLflowLogError(f"read-back mismatch for artifact {path}")
@@ -475,6 +479,7 @@ class Attempt:
         self.run_id: str | None = None
         self.experiment_id: str | None = None
         self.closed = False
+        self._evidence_written = False
         self.client: _Client | None = None
 
     def _set_tags(self, tags: dict[str, str]) -> None:
@@ -537,7 +542,7 @@ class Attempt:
     def complete(self, results_path: str | Path, *, dataset_sha256: str | None = None,
                  git_commit: str | None = None, benchmark_ok: bool = True,
                  extra_tags: dict[str, str] | None = None) -> dict:
-        """Log the results into this attempt's run, mark it FINISHED and read everything back."""
+        """Log and verify results while RUNNING, then finalize as FINISHED and re-verify."""
         self.stage = "logging"
         assert self.client is not None and self.run_id is not None
         path = Path(results_path)
@@ -552,14 +557,28 @@ class Attempt:
                                     git_commit=git_commit or self.git_commit)
             if extra_tags:
                 payload["tags"].update({k: str(v) for k, v in extra_tags.items()})
-            evidence = bool(benchmark_ok) and not payload["exploratory"]
-            payload["tags"].update({
-                ATTEMPT_TAG: "completed",
+            # Only a passing full 500-question paired benchmark can be release evidence.
+            # Legacy-engine proto runs (judged by projection) and 30-question canaries are
+            # logged for tracking/pre-checks with release_evidence=false.
+            evidence = (
+                payload["tags"].get("benchmark_kind") == "paired"
+                and payload["tags"].get("mode") == "full"
+                and bool(benchmark_ok)
+                and not payload["exploratory"]
+            )
+            # Phase 1: write all params, metrics, artifacts and content tags while the run
+            # is still RUNNING with attempt_status=verifying and release_evidence=false.
+            # If any write or read-back fails, the run cannot become acceptable evidence
+            # even if fail() is also unable to reach MLflow.
+            phase1_tags = {
+                **payload["tags"],
                 "attempt_id": self.attempt_id,
                 "attempt_benchmark": self.benchmark,
                 "benchmark_ok": "true" if benchmark_ok else "false",
-                EVIDENCE_TAG: "true" if evidence else "false",
-            })
+                ATTEMPT_TAG: "verifying",
+                EVIDENCE_TAG: "false",
+                "mlflow.runName": payload["run_name"],
+            }
             now = int(time.time() * 1000)
             self.client.post("runs/log-batch", {
                 "run_id": self.run_id,
@@ -569,12 +588,12 @@ class Attempt:
             })
             for art_path, data in payload["artifacts"].items():
                 self.client.upload(self.experiment_id, self.run_id, art_path, data)
-            self._set_tags({**payload["tags"], "mlflow.runName": payload["run_name"]})
-            self.client.post("runs/update", {"run_id": self.run_id, "status": "FINISHED",
-                                             "end_time": int(time.time() * 1000)})
+            self._set_tags(phase1_tags)
+
+            # Read back and verify every metric, param, tag and artifact BEFORE FINISHED.
             stored = self._read()
-            if stored["info"].get("status") != "FINISHED":
-                raise MLflowLogError("read-back: run status is not FINISHED")
+            if stored["info"].get("status") != "RUNNING":
+                raise MLflowLogError("read-back: run status changed before verification completed")
             got_metrics = {m["key"]: m["value"] for m in stored["data"].get("metrics", [])}
             for k, v in payload["metrics"].items():
                 if k not in got_metrics or abs(got_metrics[k] - float(v)) > 1e-12 * max(1.0, abs(float(v))):
@@ -584,12 +603,34 @@ class Attempt:
                 if got_params.get(k) != str(v):
                     raise MLflowLogError(f"read-back mismatch for param {k}")
             got_tags = {t["key"]: t["value"] for t in stored["data"].get("tags", [])}
-            for k in (ATTEMPT_TAG, "attempt_id", EVIDENCE_TAG, "results_sha256"):
-                if got_tags.get(k) != str(payload["tags"][k]):
+            for k, v in phase1_tags.items():
+                if got_tags.get(k) != str(v):
                     raise MLflowLogError(f"read-back mismatch for tag {k}")
             for art_path, data in payload["artifacts"].items():
                 if self.client.download(self.run_id, art_path) != data:
                     raise MLflowLogError(f"read-back mismatch for artifact {art_path}")
+
+            # Phase 2: all contents are verified; transition to FINISHED, then flip
+            # attempt_status=completed and (last) release_evidence=true, and re-verify.
+            self.stage = "finalizing"
+            self.client.post("runs/update", {"run_id": self.run_id, "status": "FINISHED",
+                                             "end_time": int(time.time() * 1000)})
+            stored = self._read()
+            if stored["info"].get("status") != "FINISHED":
+                raise MLflowLogError("read-back: run status is not FINISHED")
+            self._set_tags({ATTEMPT_TAG: "completed"})
+            if evidence:
+                self._set_tags({EVIDENCE_TAG: "true"})
+                self._evidence_written = True
+            final_tags = {**phase1_tags, ATTEMPT_TAG: "completed",
+                          EVIDENCE_TAG: "true" if evidence else "false"}
+            stored = self._read()
+            if stored["info"].get("status") != "FINISHED":
+                raise MLflowLogError("read-back: run status is not FINISHED")
+            got_tags = {t["key"]: t["value"] for t in stored["data"].get("tags", [])}
+            for k, v in final_tags.items():
+                if got_tags.get(k) != str(v):
+                    raise MLflowLogError(f"read-back mismatch for tag {k}")
         except MLflowLogError:
             raise
         except Exception as e:
@@ -617,6 +658,9 @@ class Attempt:
         if ok:
             print(f"MLflow attempt marked FAILED ({summary['failure_class']} in "
                   f"{summary['failure_stage']}): {self.url}", file=sys.stderr)
+        elif self._evidence_written:
+            print("ERROR: could not mark the MLflow attempt failed after final read-back failure; "
+                  f"inspect before trusting: {self.url}", file=sys.stderr)
         else:
             print("ERROR: could not mark the MLflow attempt failed; it stays visibly unfinished: "
                   f"{self.url}", file=sys.stderr)
@@ -668,9 +712,18 @@ def recorded_attempt(*, benchmark: str, mode: str, enabled: bool = True,
             yield attempt
         except BaseException as exc:
             if isinstance(exc, SystemExit) and exc.code in (0, None):
+                if not attempt.closed:
+                    err = MLflowLogError(
+                        "benchmark exited with status 0 without completing its MLflow attempt")
+                    attempt.fail(err)
+                    raise err from exc
                 raise
             attempt.fail(exc)
             raise
+        if not attempt.closed:
+            err = MLflowLogError("benchmark returned without completing its MLflow attempt")
+            attempt.fail(err)
+            raise err
 
 
 def mark_not_release_evidence(results_path: str | Path) -> Path:

@@ -32,8 +32,10 @@ class FakeMLflow:
         self.artifacts = {}
         self.experiments = {}
         self.corrupt_readback = corrupt_readback
+        self.corrupt_tag = None
         self.fail_writes = fail_writes
         self.fail_step = None
+        self.fail_writes_after_corrupt_readback = False
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -61,8 +63,17 @@ class FakeMLflow:
                 if u.path.endswith("runs/get"):
                     run = outer.runs[q["run_id"][0]]
                     data = json.loads(json.dumps(run))
+                    corrupted = False
                     if outer.corrupt_readback and data["data"]["metrics"]:
                         data["data"]["metrics"][0]["value"] += 1.0
+                        corrupted = True
+                    if outer.corrupt_tag is not None:
+                        for t in data["data"].get("tags", []):
+                            if t["key"] == outer.corrupt_tag:
+                                t["value"] = t["value"] + "-corrupted"
+                                corrupted = True
+                    if corrupted and outer.fail_writes_after_corrupt_readback:
+                        outer.fail_writes = True
                     return self._send(200, json.dumps({"run": data}).encode())
                 if u.path == "/get-artifact":
                     key = (q["run_uuid"][0], q["path"][0])

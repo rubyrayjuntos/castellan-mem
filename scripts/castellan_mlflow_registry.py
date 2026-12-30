@@ -118,6 +118,17 @@ def evidence_problem(run: dict) -> str | None:
         return "run is marked release_result=false"
     if tags.get("pipeline_check"):
         return "run is a pipeline check, not a release result"
+    if tags.get("benchmark_kind") == "proto" and tags.get("historical") != "true":
+        return "proto_bench runs the legacy v1.8.0 engine and judges by projection, not release evidence"
+    mode = tags.get("mode")
+    if mode is not None and mode != "full":
+        return f"run mode is {mode!r}, not 'full' (a canary or subset cannot stand in for the full 500-question benchmark)"
+    run_flavor = tags.get("run_flavor")
+    if run_flavor is not None and run_flavor != "full":
+        return f"run_flavor is {run_flavor!r}, not 'full'"
+    verdict = tags.get("verdict")
+    if verdict is not None and verdict != "PARITY (PASS)":
+        return f"benchmark verdict is {verdict!r}, not PARITY (PASS)"
     return None
 
 
