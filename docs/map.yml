@@ -37,6 +37,11 @@ states:
   - "archived"
 
 docs:
+  - path: "docs/reports/382-stage5-clean-install.md"
+    title: "Stage 5 standalone core wheel clean-install restart proof"
+    piece: "packaging-and-release"
+    type: "results"
+    state: "current"
   - path: "docs/ops/core-database.md"
     title: "Core-owned database setup and maintenance"
     piece: "installer"

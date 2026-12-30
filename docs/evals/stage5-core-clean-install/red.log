@@ -1,0 +1,57 @@
+/home/rswan/.local/lib/python3.13/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+F                                                                        [100%]
+=================================== FAILURES ===================================
+___ test_split_build_plan_installs_core_alone_then_adapter_and_retains_both ____
+
+wheel = <module 'ci_wheel_install' from '/home/rswan/Documents/hermes-librarian/scripts/ci_wheel_install.py'>
+tmp_path = PosixPath('/home/rswan/.hermes/cache/scratch/pytest-of-rswan/pytest-11/test_split_build_plan_installs0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x701a53a2f820>
+
+    def test_split_build_plan_installs_core_alone_then_adapter_and_retains_both(wheel, tmp_path, monkeypatch):
+        # The fake runner covers command ordering and failure propagation without
+        # downloading dependencies; test_release_gate exercises real built artifacts.
+        from test_release_gate import write_core_wheel, write_wheel
+    
+        calls = []
+        monkeypatch.setattr(wheel.tempfile, "mkdtemp", lambda **kw: str(tmp_path / "work"))
+        (tmp_path / "work").mkdir()
+    
+        def runner(argv, **kwargs):
+            calls.append((argv, kwargs))
+            if "--outdir" in argv:
+                dest = Path(argv[argv.index("--outdir") + 1])
+                if argv[-1].endswith("core-source"):
+                    write_core_wheel(dest)
+                else:
+                    write_wheel(dest)
+    
+        adapter = wheel.build_and_install(tmp_path, runner=runner)
+        assert adapter.name.startswith("hermes_librarian-")
+        assert sorted(p.name.split("-0.")[0] for p in (tmp_path / "dist").glob("*.whl")) == ["castellan_mem", "hermes_librarian"]
+        installs = [argv for argv, _ in calls if "pip" in argv and "install" in argv]
+        assert len(installs) == 3
+        assert installs[1][-1].endswith("castellan_mem-0.1.0-py3-none-any.whl")
+        assert "--find-links" in installs[2]
+        assert installs[2][-2].endswith("hermes_librarian-0.1.0-py3-none-any.whl")
+        smokes = [(argv, kw) for argv, kw in calls if "-c" in argv]
+        assert len(smokes) == 2
+        assert "core-install" in smokes[0][0][0]
+        assert "NoHermes" in smokes[0][0][-1]
+        assert "provider registration failed" in smokes[1][0][-1]
+        assert all("-I" in argv and "PYTHONPATH" not in kw["env"] for argv, kw in smokes)
+        proofs = [(argv, kw) for argv, kw in calls if any("prove_castellan_clean_install.py" in arg for arg in argv)]
+>       assert len(proofs) == 1
+E       assert 0 == 1
+E        +  where 0 = len([])
+
+tests/test_ci_wheel_install.py:80: AssertionError
+----------------------------- Captured stdout call -----------------------------
+WHEEL /home/rswan/.hermes/cache/scratch/pytest-of-rswan/pytest-11/test_split_build_plan_installs0/dist/castellan_mem-0.1.0-py3-none-any.whl
+WHEEL /home/rswan/.hermes/cache/scratch/pytest-of-rswan/pytest-11/test_split_build_plan_installs0/dist/hermes_librarian-0.1.0-py3-none-any.whl
+wheel_install_seconds=0.0
+=========================== short test summary info ============================
+FAILED tests/test_ci_wheel_install.py::test_split_build_plan_installs_core_alone_then_adapter_and_retains_both
+1 failed in 0.22s
