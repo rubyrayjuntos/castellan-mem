@@ -37,6 +37,11 @@ states:
   - "archived"
 
 docs:
+  - path: "docs/ops/core-database.md"
+    title: "Core-owned database setup and maintenance"
+    piece: "installer"
+    type: "user guide"
+    state: "current"
   - path: ".github/ISSUE_TEMPLATE/agent-job.md"
     title: "Issue form: agent job"
     piece: "governance"

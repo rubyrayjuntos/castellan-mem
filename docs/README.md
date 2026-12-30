@@ -93,11 +93,11 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Governance and decision records](#governance-and-decision-records) | 38 |
 | [Feature specs](#feature-specs) | 17 |
 | [Implementation specs](#implementation-specs) | 17 |
-| [User guides](#user-guides) | 14 |
+| [User guides](#user-guides) | 15 |
 | [Results and evidence](#results-and-evidence) | 44 |
 | [Standard repository files](#standard-repository-files) | 6 |
 | [Archive](#archive) | 44 |
-| Total | 185 |
+| Total | 186 |
 
 ### Vision
 
@@ -218,6 +218,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Graph Explorer (Hermes Desktop plugin)](../desktop-plugins/graph-explorer/README.md) | Inspection | current |
 | [Adding a module](contributing/adding-a-module.md) | Inspection | current |
 | [Reference module](../modules/reference/README.md) | Inspection | current |
+| [Core-owned database setup and maintenance](ops/core-database.md) | Installer | current |
 | [Releasing](../RELEASING.md) | Packaging and release | current |
 
 ### Results and evidence

@@ -180,8 +180,17 @@ def inspect_split_wheels(paths: list[Path]) -> tuple[Path, Path]:
     if not required <= core[2]:
         raise ValueError("core wheel lacks runtime assets")
     with ZipFile(core[0]) as archive:
-        if any(n.endswith(".dist-info/entry_points.txt") for n in archive.namelist()):
-            raise ValueError("core wheel must not register adapter entry points")
+        for name in archive.namelist():
+            if not name.endswith(".dist-info/entry_points.txt"):
+                continue
+            entries = configparser.ConfigParser()
+            entries.read_string(archive.read(name).decode("utf-8"))
+            # Stage 4 adds one core-owned CLI, not host registration. Reject
+            # every other group/name/target, including mixed valid/host entries.
+            if (entries.defaults() or entries.sections() != ["console_scripts"]
+                    or dict(entries["console_scripts"]) != {
+                        "castellan-mem": "castellan_mem.db_cli:main"}):
+                raise ValueError("core wheel must not register adapter or unowned entry points")
     inspect_wheel(adapter[0])
     return core[0], adapter[0]
 

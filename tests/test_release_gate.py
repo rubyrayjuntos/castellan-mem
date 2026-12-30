@@ -387,6 +387,27 @@ def test_split_validation_never_accepts_host_payload_in_core(root, leaf):
             gate.inspect_split_wheels([core, adapter])
 
 
+@pytest.mark.parametrize("entries,allowed", [
+    ("[console_scripts]\ncastellan-mem = castellan_mem.db_cli:main\n", True),
+    ("[hermes_agent.memory_providers]\nhybrid-age = castellan_mem:register\n", False),
+    ("[console_scripts]\nhermes-memory-install = castellan_mem.db_cli:main\n", False),
+    ("[console_scripts]\ncastellan-mem = hermes_librarian.install_cli:main\n", False),
+    ("[console_scripts]\ncastellan-mem = castellan_mem.db_cli:main\nevil = arbitrary:run\n", False),
+    ("[unknown_group]\ncastellan-mem = castellan_mem.db_cli:main\n", False),
+])
+def test_core_entry_points_only_allow_exact_owned_cli(tmp_path, entries, allowed):
+    gate = load_gate()
+    adapter = write_wheel(tmp_path)
+    core = write_core_wheel(tmp_path)
+    with ZipFile(core, "a") as archive:
+        archive.writestr("castellan_mem-0.1.0.dist-info/entry_points.txt", entries)
+    if allowed:
+        assert gate.inspect_split_wheels([adapter, core]) == (core, adapter)
+    else:
+        with pytest.raises(ValueError, match="entry points"):
+            gate.inspect_split_wheels([adapter, core])
+
+
 def test_split_validation_requires_both_artifacts(tmp_path):
     gate = load_gate()
     adapter = write_wheel(tmp_path)
