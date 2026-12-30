@@ -28,20 +28,26 @@ before the results file is written, and logging happens after that.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
+import signal
 import statistics
 import sys
 import time
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
 DEFAULT_TRACKING_URI = "http://127.0.0.1:5001"
 OFFICIAL_EXPERIMENT = "castellan-benchmarks"
+ATTEMPT_TAG = "attempt_status"
+EVIDENCE_TAG = "release_evidence"
 EXPLORATORY_EXPERIMENT = "castellan-benchmarks-exploratory"
 FORBIDDEN_TARGET_PORTS = {5000}
 
@@ -348,6 +354,8 @@ def _log(client: _Client, payload: dict, experiment: str) -> dict:
     for path, data in payload["artifacts"].items():
         if client.download(run_id, path) != data:
             raise MLflowLogError(f"read-back mismatch for artifact {path}")
+    if stored["info"].get("status") != "FINISHED":
+        raise MLflowLogError(f"read-back: run status is {stored['info'].get('status')!r}, not FINISHED")
     return {"run_id": run_id, "experiment_id": experiment_id, "experiment": experiment,
             "url": f"{client.base_uri}/#/experiments/{experiment_id}/runs/{run_id}"}
 
@@ -357,9 +365,10 @@ def log_results_file(results_path: str | Path, *, tracking_uri: str | None = Non
                      run_class: str | None = None, dataset_sha256: str | None = None,
                      git_commit: str | None = None, replay_of: str | None = None,
                      extra_tags: dict[str, str] | None = None) -> dict | None:
-    """Log a written results file. Returns run info, or None when logging failed and was only warned.
+    """Log a written results file as a new run. Returns run info.
 
-    Raises MLflowLogError when qualification is True and anything fails.
+    Any failure to write or read back the evidence raises MLflowLogError, with or without
+    qualification. qualification is kept so existing commands still work.
     """
     try:
         path = Path(results_path)
@@ -374,17 +383,18 @@ def log_results_file(results_path: str | Path, *, tracking_uri: str | None = Non
                                 git_commit=git_commit, replay_of=replay_of)
         if extra_tags:
             payload["tags"].update({k: str(v) for k, v in extra_tags.items()})
+        # The standalone logger only re-logs a saved file; it did not run the benchmark.
+        # Mark it so it can never serve as release evidence or back a champion.
+        payload["tags"].update({"logged_by": "standalone_logger", "replay": "true",
+                               EVIDENCE_TAG: "false"})
         exp = experiment or (EXPLORATORY_EXPERIMENT if payload["exploratory"] else OFFICIAL_EXPERIMENT)
         info = _log(_Client(uri), payload, exp)
         info["metrics"] = payload["metrics"]
         print(f"MLflow run logged and verified: {info['url']}")
         return info
-    except (MLflowLogError, OSError, ValueError, KeyError) as e:
-        message = f"MLflow logging failed for {results_path}: {e}"
-        if qualification:
-            raise MLflowLogError(message) from e
-        print(f"Warning: {message}", file=sys.stderr)
-        return None
+    except Exception as e:  # any failure to write or verify evidence fails the caller
+        message = f"MLflow logging failed for {results_path}: {type(e).__name__}: {e}"
+        raise MLflowLogError(message) from e
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -394,7 +404,8 @@ def main(argv: list[str] | None = None) -> int:
                         help=f"default {DEFAULT_TRACKING_URI} or $CASTELLAN_MLFLOW_URI")
     parser.add_argument("--experiment", default=None)
     parser.add_argument("--qualification", action="store_true",
-                        help="exit non-zero if any MLflow write or read-back fails")
+                        help="accepted for compatibility; any MLflow write or read-back failure "
+                             "exits non-zero anyway")
     parser.add_argument("--run-class", choices=["benchmark", "exploratory"], default=None)
     parser.add_argument("--dataset-sha256", default=None,
                         help="dataset SHA-256 when the results file does not carry it")
@@ -409,10 +420,265 @@ def main(argv: list[str] | None = None) -> int:
     except MLflowLogError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         return 3
-    if info is None and args.qualification:
+    if info is None:
         return 3
     return 0
 
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# --- Attempts: record every benchmark attempt before work starts -------------------------
+#
+# docs/specs/fragments/CASTELLAN-EVALUATION.md: "Every attempt is recorded, including
+# failures, and read back before it counts." A benchmark creates its MLflow run (status
+# RUNNING, tag attempt_status=started) before doing any work, logs its results into that
+# same run, and marks it FAILED on an exception, Ctrl-C or a catchable termination signal.
+# A kill that cannot be caught leaves the run RUNNING with attempt_status=started, which is
+# visibly unfinished. Failure records hold only the exception class, the stage, and a
+# SHA-256 of the traceback; never the exception message, which could carry secrets or
+# dataset text.
+
+
+
+class AttemptTerminated(BaseException):
+    """Raised in the main thread when SIGTERM, SIGHUP or SIGQUIT arrives."""
+
+    def __init__(self, signum: int):
+        super().__init__(signum)
+        self.signum = signum
+
+
+def safe_failure_summary(exc: BaseException, stage: str) -> dict[str, str]:
+    """Exception class, stage and traceback hash. No message text."""
+    tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    kind = type(exc).__name__
+    if isinstance(exc, AttemptTerminated):
+        kind = f"signal:{signal.Signals(exc.signum).name}"
+    return {"failure_class": kind[:100], "failure_stage": str(stage)[:100],
+            "failure_traceback_sha256": hashlib.sha256(tb.encode("utf-8", "replace")).hexdigest()}
+
+
+class Attempt:
+    """One benchmark attempt, recorded as exactly one MLflow run."""
+
+    def __init__(self, *, benchmark: str, mode: str, tracking_uri: str | None = None,
+                 experiment: str | None = None, git_commit: str | None = None):
+        self.benchmark = benchmark
+        self.mode = mode
+        self.uri = resolve_tracking_uri(tracking_uri)
+        self.experiment = experiment
+        self.git_commit = git_commit
+        self.attempt_id = uuid.uuid4().hex
+        self.stage = "benchmark"
+        self.run_id: str | None = None
+        self.experiment_id: str | None = None
+        self.closed = False
+        self.client: _Client | None = None
+
+    def _set_tags(self, tags: dict[str, str]) -> None:
+        assert self.client is not None and self.run_id is not None
+        for k, v in tags.items():
+            self.client.post("runs/set-tag", {"run_id": self.run_id, "key": k, "value": str(v)})
+
+    def _read(self) -> dict:
+        assert self.client is not None and self.run_id is not None
+        return self.client.get("runs/get", run_id=self.run_id)["run"]
+
+    @property
+    def url(self) -> str:
+        return f"{self.uri.rstrip('/')}/#/experiments/{self.experiment_id}/runs/{self.run_id}"
+
+    def start(self) -> "Attempt":
+        """Create the RUNNING run and read it back. Raises MLflowLogError if that fails."""
+        try:
+            _check_target(self.uri)
+            self.client = _Client(self.uri)
+            exploratory = self.mode not in ("full", "canary")
+            exp = self.experiment or (EXPLORATORY_EXPERIMENT if exploratory else OFFICIAL_EXPERIMENT)
+            try:
+                self.experiment_id = self.client.get(
+                    "experiments/get-by-name", experiment_name=exp)["experiment"]["experiment_id"]
+            except MLflowLogError as e:
+                if "HTTP 404" not in str(e):
+                    raise
+                self.experiment_id = self.client.post("experiments/create", {"name": exp})["experiment_id"]
+            name = f"{self.benchmark}-{self.mode}-{(self.git_commit or 'unknown')[:8]}-attempt"
+            tags = {
+                "mlflow.runName": name,
+                ATTEMPT_TAG: "started",
+                "attempt_id": self.attempt_id,
+                "attempt_benchmark": self.benchmark,
+                "mode": self.mode,
+                EVIDENCE_TAG: "false",
+            }
+            if self.git_commit:
+                tags["git_commit"] = self.git_commit
+            run = self.client.post("runs/create", {
+                "experiment_id": self.experiment_id,
+                "start_time": int(time.time() * 1000),
+                "run_name": name,
+                "tags": [{"key": k, "value": v} for k, v in tags.items()],
+            })["run"]["info"]
+            self.run_id = run["run_id"]
+            stored = self._read()
+            got = {t["key"]: t["value"] for t in stored["data"].get("tags", [])}
+            if stored["info"].get("status") != "RUNNING" or got.get("attempt_id") != self.attempt_id:
+                raise MLflowLogError("read-back: started attempt was not recorded as RUNNING")
+        except MLflowLogError:
+            raise
+        except Exception as e:
+            raise MLflowLogError(
+                f"could not record the benchmark attempt: {type(e).__name__}: {e}") from e
+        print(f"MLflow attempt recorded: {self.url}")
+        return self
+
+    def complete(self, results_path: str | Path, *, dataset_sha256: str | None = None,
+                 git_commit: str | None = None, benchmark_ok: bool = True,
+                 extra_tags: dict[str, str] | None = None) -> dict:
+        """Log the results into this attempt's run, mark it FINISHED and read everything back."""
+        self.stage = "logging"
+        assert self.client is not None and self.run_id is not None
+        path = Path(results_path)
+        try:
+            raw = path.read_bytes()
+            doc = json.loads(raw)
+            forbidden = find_forbidden_keys(doc)
+            if forbidden:
+                raise MLflowLogError(
+                    f"results file carries fields that must not be logged: {forbidden[:5]}")
+            payload = build_payload(doc, raw, dataset_sha256=dataset_sha256,
+                                    git_commit=git_commit or self.git_commit)
+            if extra_tags:
+                payload["tags"].update({k: str(v) for k, v in extra_tags.items()})
+            evidence = bool(benchmark_ok) and not payload["exploratory"]
+            payload["tags"].update({
+                ATTEMPT_TAG: "completed",
+                "attempt_id": self.attempt_id,
+                "attempt_benchmark": self.benchmark,
+                "benchmark_ok": "true" if benchmark_ok else "false",
+                EVIDENCE_TAG: "true" if evidence else "false",
+            })
+            now = int(time.time() * 1000)
+            self.client.post("runs/log-batch", {
+                "run_id": self.run_id,
+                "params": [{"key": k, "value": str(v)} for k, v in payload["params"].items()],
+                "metrics": [{"key": k, "value": float(v), "timestamp": now, "step": 0}
+                            for k, v in payload["metrics"].items()],
+            })
+            for art_path, data in payload["artifacts"].items():
+                self.client.upload(self.experiment_id, self.run_id, art_path, data)
+            self._set_tags({**payload["tags"], "mlflow.runName": payload["run_name"]})
+            self.client.post("runs/update", {"run_id": self.run_id, "status": "FINISHED",
+                                             "end_time": int(time.time() * 1000)})
+            stored = self._read()
+            if stored["info"].get("status") != "FINISHED":
+                raise MLflowLogError("read-back: run status is not FINISHED")
+            got_metrics = {m["key"]: m["value"] for m in stored["data"].get("metrics", [])}
+            for k, v in payload["metrics"].items():
+                if k not in got_metrics or abs(got_metrics[k] - float(v)) > 1e-12 * max(1.0, abs(float(v))):
+                    raise MLflowLogError(f"read-back mismatch for metric {k}")
+            got_params = {p["key"]: p["value"] for p in stored["data"].get("params", [])}
+            for k, v in payload["params"].items():
+                if got_params.get(k) != str(v):
+                    raise MLflowLogError(f"read-back mismatch for param {k}")
+            got_tags = {t["key"]: t["value"] for t in stored["data"].get("tags", [])}
+            for k in (ATTEMPT_TAG, "attempt_id", EVIDENCE_TAG, "results_sha256"):
+                if got_tags.get(k) != str(payload["tags"][k]):
+                    raise MLflowLogError(f"read-back mismatch for tag {k}")
+            for art_path, data in payload["artifacts"].items():
+                if self.client.download(self.run_id, art_path) != data:
+                    raise MLflowLogError(f"read-back mismatch for artifact {art_path}")
+        except MLflowLogError:
+            raise
+        except Exception as e:
+            raise MLflowLogError(f"MLflow logging failed for {path}: {type(e).__name__}: {e}") from e
+        self.closed = True
+        print(f"MLflow run logged and verified: {self.url}")
+        return {"run_id": self.run_id, "experiment_id": self.experiment_id, "url": self.url,
+                "metrics": payload["metrics"], "release_evidence": evidence}
+
+    def fail(self, exc: BaseException) -> bool:
+        """Mark this attempt FAILED with a safe summary. True if recorded and read back."""
+        if self.closed or self.run_id is None or self.client is None:
+            return False
+        summary = safe_failure_summary(exc, self.stage)
+        try:
+            self._set_tags({**summary, ATTEMPT_TAG: "failed", EVIDENCE_TAG: "false"})
+            self.client.post("runs/update", {"run_id": self.run_id, "status": "FAILED",
+                                             "end_time": int(time.time() * 1000)})
+            stored = self._read()
+            got = {t["key"]: t["value"] for t in stored["data"].get("tags", [])}
+            ok = stored["info"].get("status") == "FAILED" and got.get(ATTEMPT_TAG) == "failed"
+        except Exception:
+            ok = False
+        self.closed = True
+        if ok:
+            print(f"MLflow attempt marked FAILED ({summary['failure_class']} in "
+                  f"{summary['failure_stage']}): {self.url}", file=sys.stderr)
+        else:
+            print("ERROR: could not mark the MLflow attempt failed; it stays visibly unfinished: "
+                  f"{self.url}", file=sys.stderr)
+        return ok
+
+
+@contextlib.contextmanager
+def termination_signals():
+    """Turn SIGTERM, SIGHUP and SIGQUIT into AttemptTerminated while inside the block."""
+    previous = {}
+
+    def handler(signum, frame):
+        raise AttemptTerminated(signum)
+
+    for name in ("SIGTERM", "SIGHUP", "SIGQUIT"):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            previous[sig] = signal.signal(sig, handler)
+        except (ValueError, OSError):
+            pass
+    try:
+        yield
+    finally:
+        for sig, old in previous.items():
+            try:
+                signal.signal(sig, old)
+            except (ValueError, OSError):
+                pass
+
+
+@contextlib.contextmanager
+def recorded_attempt(*, benchmark: str, mode: str, enabled: bool = True,
+                     tracking_uri: str | None = None, experiment: str | None = None,
+                     git_commit: str | None = None):
+    """Record an attempt before the body runs; mark it failed if the body raises.
+
+    With enabled=False (--no-mlflow) nothing is recorded and the caller must treat the
+    result as not release evidence.
+    """
+    if not enabled:
+        yield None
+        return
+    attempt = Attempt(benchmark=benchmark, mode=mode, tracking_uri=tracking_uri,
+                      experiment=experiment, git_commit=git_commit).start()
+    with termination_signals():
+        try:
+            yield attempt
+        except BaseException as exc:
+            if isinstance(exc, SystemExit) and exc.code in (0, None):
+                raise
+            attempt.fail(exc)
+            raise
+
+
+def mark_not_release_evidence(results_path: str | Path) -> Path:
+    """Write a sidecar stating that a --no-mlflow result is not release evidence."""
+    path = Path(results_path)
+    side = path.with_name(path.name + ".not-release-evidence.txt")
+    side.write_text("This benchmark result was produced with --no-mlflow. Nothing was recorded in "
+                    "MLflow, so it is not release evidence.\n")
+    print(f"WARNING: --no-mlflow: nothing recorded in MLflow; not release evidence ({side})",
+          file=sys.stderr)
+    return side

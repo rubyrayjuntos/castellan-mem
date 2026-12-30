@@ -93,13 +93,49 @@ def find_version_by_label(c: Client, name: str, label: str) -> dict | None:
     return None
 
 
+def evidence_problem(run: dict) -> str | None:
+    """Why a run cannot back a registered version, challenger or champion; None if it can.
+
+    Runs logged before attempt tracking have no attempt_status tag and are judged by status only.
+    """
+    info = run.get("info", {})
+    tags = _kv(run.get("data", {}).get("tags"))
+    status = info.get("status")
+    if status != "FINISHED":
+        return f"run status is {status}, not FINISHED (failed or unfinished attempt)"
+    attempt = tags.get("attempt_status")
+    if attempt is not None and attempt != "completed":
+        return f"attempt_status is {attempt}, not completed"
+    if tags.get("release_evidence") == "false":
+        return "run is marked release_evidence=false"
+    if tags.get("benchmark_ok") == "false":
+        return "benchmark did not pass (benchmark_ok=false)"
+    if tags.get("replay") == "true":
+        return "run is a replay or standalone re-log of a saved results file"
+    if tags.get("logged_by") == "standalone_logger":
+        return "run was logged by the standalone logger, not by a benchmark attempt"
+    if tags.get("release_result") == "false":
+        return "run is marked release_result=false"
+    if tags.get("pipeline_check"):
+        return "run is a pipeline check, not a release result"
+    return None
+
+
+def require_evidence_run(c: Client, run_id: str, what: str) -> dict:
+    run = get_run(c, run_id)
+    problem = evidence_problem(run)
+    if problem:
+        raise RegistryError(f"refusing to {what}: run {run_id}: {problem}")
+    return run
+
+
 def register_version(c: Client, name: str, run_id: str, label: str, git_commit: str,
                      role: str, evidence: str = "", extra_tags: dict[str, str] | None = None) -> dict:
     existing = find_version_by_label(c, name, label)
     if existing is not None:
         print(f"skip {label}: already registered as version {existing['version']}")
         return existing
-    run = get_run(c, run_id)
+    run = require_evidence_run(c, run_id, "register a version")
     run_params = _kv(run["data"].get("params"))
     run_tags = _kv(run["data"].get("tags"))
     dataset = run_params.get("dataset_sha256", "")
@@ -213,6 +249,13 @@ def promote(c: Client, name: str, challenger_version: str, confirm: str | None) 
     if confirm != name:
         print(f"No alias moved. Promotion needs Ray's explicit yes, passed as --confirm {name!r}.")
         return 2
+    target = c.get("model-versions/get", name=name, version=str(challenger_version))
+    assert target is not None
+    target_tags = _kv(target["model_version"].get("tags"))
+    target_run = target_tags.get("results_run_id") or target["model_version"].get("run_id")
+    if not target_run:
+        raise RegistryError(f"refusing to promote version {challenger_version}: no linked results run")
+    require_evidence_run(c, target_run, f"promote version {challenger_version}")
     previous = get_alias(c, name, "champion")
     set_alias(c, name, "champion", challenger_version)
     current = get_alias(c, name, "challenger")

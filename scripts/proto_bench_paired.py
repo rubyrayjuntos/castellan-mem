@@ -121,16 +121,29 @@ def select_questions(dataset, canary):
 
 async def run(canary, output, mlflow_options=None, candidate_sha=SHA,
               embed_cache=None):
-    import asyncpg
+    head = verify_candidate(candidate_sha)
+    cache = resolve_embed_cache(embed_cache)
+    from scripts.castellan_mlflow_log import recorded_attempt
+    enabled = mlflow_options is not None and not mlflow_options.no_mlflow
+    with recorded_attempt(benchmark='paired', mode='canary' if canary else 'full', enabled=enabled,
+                          tracking_uri=getattr(mlflow_options, 'mlflow_uri', None),
+                          experiment=getattr(mlflow_options, 'mlflow_experiment', None),
+                          git_commit=head) as attempt:
+        if attempt is not None:
+            attempt.stage = 'benchmark'
+        return await _run(canary, output, mlflow_options, head, cache, attempt)
 
+
+async def _run(canary, output, mlflow_options, head, cache, attempt):
+    import asyncpg
     from castellan import AuthorityPolicy, CastellanConfig, open_castellan, prefetch
     from castellan._prefetch import _PrefetchSettings
+
     from hermes_librarian.config import HermesLibrarianConfig
     from hermes_librarian.embed import Embedder
     from hermes_librarian.provider import HermesLibrarianMemoryProvider
     from hermes_librarian.store import Store
-    head = verify_candidate(candidate_sha)
-    cache = resolve_embed_cache(embed_cache)
+
     cache.mkdir(parents=True, exist_ok=True)
     raw = DEFAULT_DATASET.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == DATASET_SHA
@@ -217,16 +230,13 @@ async def run(canary, output, mlflow_options=None, candidate_sha=SHA,
         parity = sum(r['valid'] and all(r['match'].values()) for r in records)
         print(f'Paired parity: {parity}/{len(chosen)}',flush=True)
         ok = parity == len(chosen)
-        if mlflow_options is not None and not mlflow_options.no_mlflow:
-            # The results file has been written above; log it through the shared logger.
-            from scripts.castellan_mlflow_log import MLflowLogError, log_results_file
-            try:
-                log_results_file(output, tracking_uri=mlflow_options.mlflow_uri,
-                                 experiment=mlflow_options.mlflow_experiment,
-                                 qualification=mlflow_options.qualification)
-            except MLflowLogError as ex:
-                print(f'ERROR: {ex}', file=__import__('sys').stderr)
-                return False
+        if attempt is not None:
+            # The results file has been written above; log it into this attempt's own run.
+            # Any MLflow write or read-back failure raises and fails the run.
+            attempt.complete(output, benchmark_ok=ok)
+        elif mlflow_options is not None and output.exists():
+            from scripts.castellan_mlflow_log import mark_not_release_evidence
+            mark_not_release_evidence(output)
         return ok
     finally:
         await pool.close()
@@ -236,9 +246,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--canary',action='store_true')
     parser.add_argument('--output',type=Path,required=True)
-    parser.add_argument('--no-mlflow',action='store_true',help='Disable MLflow logging')
+    parser.add_argument('--no-mlflow',action='store_true',
+                        help='Development opt-out: record nothing in MLflow. The result is marked '
+                             'as not release evidence.')
     parser.add_argument('--qualification',action='store_true',
-                        help='Qualification run: exit non-zero if any MLflow write or read-back fails')
+                        help='Accepted for compatibility; any MLflow write or read-back failure '
+                             'fails the run anyway')
     parser.add_argument('--mlflow-uri',default=None,
                         help='Castellan MLflow server (default $CASTELLAN_MLFLOW_URI or http://127.0.0.1:5001)')
     parser.add_argument('--mlflow-experiment',default=None,help='Override MLflow experiment')

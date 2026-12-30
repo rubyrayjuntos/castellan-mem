@@ -38,8 +38,8 @@ export CASTELLAN_MLFLOW_URI=http://127.0.0.1:5001
 PY=/home/rswan/hm-worktrees/sprint4-venv/bin/python
 ```
 
-The old default in `scripts/proto_bench.py` (`MLFLOW_URI`, port 5000) is no longer used for
-logging; the shared logger defaults to port 5001 and refuses port 5000.
+The old unused port-5000 logger class in `scripts/proto_bench.py` has been removed. The shared
+logger defaults to port 5001 and refuses port 5000.
 
 ## 3. Experiment map
 
@@ -140,8 +140,43 @@ Benchmarks (only when Ray asks; they need the eval database and are not run on P
 PYTHONPATH=$PWD/src $PY -m scripts.proto_bench_paired --canary --candidate-sha "$(git rev-parse HEAD)" \
     --output <new-directory>/<new-file.json> --qualification
 PYTHONPATH=$PWD/src $PY scripts/proto_bench.py --canary --qualification
-# add --no-mlflow to skip logging entirely
+# add --no-mlflow to skip logging entirely (development only; see below)
 ```
+
+How benchmark attempts are recorded:
+
+- Before any benchmark work, the script creates one MLflow run with status `RUNNING` and tag
+  `attempt_status=started`, and reads it back. If that cannot be done, the benchmark does not
+  start and exits non-zero.
+- When the benchmark finishes, its results, metrics and per-question tables are logged into that
+  same run, which is then `FINISHED` with `attempt_status=completed`. One attempt is one run.
+- If the benchmark crashes, is interrupted with Ctrl-C, or gets SIGTERM, SIGHUP or SIGQUIT, the
+  run is marked `FAILED` with `attempt_status=failed`. The failure record holds only the
+  exception class (or signal name), the stage and a SHA-256 of the traceback, never the
+  exception message. A SIGKILL cannot be caught, so it leaves the run `RUNNING` with
+  `attempt_status=started`, which is visibly unfinished.
+- Any failure to write or read back MLflow evidence fails the run with a non-zero exit, with or
+  without `--qualification`. `--qualification` is still accepted but no longer changes anything.
+  If MLflow stops accepting writes during the run, the attempt cannot be marked failed and stays
+  visibly unfinished (`RUNNING`).
+- `release_evidence=true` only on a completed attempt whose benchmark passed and that is not
+  exploratory. Failed, unfinished, exploratory and failed-verdict attempts get
+  `release_evidence=false`. The registry refuses to register a version or challenger from, or
+  promote, a run that is not `FINISHED`, whose `attempt_status` is not `completed`, or that is
+  marked `release_evidence=false` or `benchmark_ok=false`.
+- `--no-mlflow` is a development opt-out. It records nothing and writes a sidecar file
+  `<results>.not-release-evidence.txt` next to the results. Such a result is not release evidence.
+- Runs logged by the standalone logger (`castellan_mlflow_log.py`) from a saved file are new runs
+  of that file, not benchmark attempts. They are always tagged `replay=true`,
+  `logged_by=standalone_logger` and `release_evidence=false`, even without `--replay-of`.
+- `scripts/proto_bench.py` sets `benchmark_ok` from its verdict: only `PARITY (PASS)` can be
+  release evidence. `REGRESSION (FAIL)` and exploratory subsets are logged with
+  `release_evidence=false`.
+- The registry also refuses runs tagged `replay=true`, `logged_by=standalone_logger`,
+  `release_result=false` or `pipeline_check`. Existing historical runs, including the champion
+  `9a29df58` (history run, `historical=true`), have none of these tags and stay usable.
+  Limit: a run logged by the old code before this change, with none of these tags, is judged by
+  status only.
 
 Paired benchmark notes:
 

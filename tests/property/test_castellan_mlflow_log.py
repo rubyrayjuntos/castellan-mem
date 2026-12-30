@@ -33,6 +33,7 @@ class FakeMLflow:
         self.experiments = {}
         self.corrupt_readback = corrupt_readback
         self.fail_writes = fail_writes
+        self.fail_step = None
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -72,6 +73,8 @@ class FakeMLflow:
                 body = json.loads(self._body() or b"{}")
                 if outer.fail_writes:
                     return self._send(500)
+                if outer.fail_step and urlparse(self.path).path.endswith(outer.fail_step):
+                    return self._send(500)
                 p = urlparse(self.path).path
                 if p.endswith("experiments/create"):
                     eid = str(len(outer.experiments) + 1)
@@ -79,7 +82,8 @@ class FakeMLflow:
                     return self._send(200, json.dumps({"experiment_id": eid}).encode())
                 if p.endswith("runs/create"):
                     rid = f"run{len(outer.runs) + 1}"
-                    outer.runs[rid] = {"info": {"run_id": rid, "experiment_id": body["experiment_id"]},
+                    outer.runs[rid] = {"info": {"run_id": rid, "experiment_id": body["experiment_id"],
+                                                "status": "RUNNING"},
                                        "data": {"metrics": [], "params": [], "tags": body.get("tags", [])}}
                     return self._send(200, json.dumps({"run": outer.runs[rid]}).encode())
                 if p.endswith("runs/log-batch"):
@@ -87,11 +91,19 @@ class FakeMLflow:
                     d["metrics"].extend(body.get("metrics", []))
                     d["params"].extend(body.get("params", []))
                     return self._send(200)
+                if p.endswith("runs/update"):
+                    outer.runs[body["run_id"]]["info"]["status"] = body.get("status", "FINISHED")
+                    return self._send(200, json.dumps({"run": outer.runs[body["run_id"]]}).encode())
+                if p.endswith("runs/set-tag"):
+                    tags = outer.runs[body["run_id"]]["data"].setdefault("tags", [])
+                    tags[:] = [t for t in tags if t["key"] != body["key"]]
+                    tags.append({"key": body["key"], "value": body["value"]})
+                    return self._send(200)
                 return self._send(200)
 
             def do_PUT(self):
                 data = self._body()
-                if outer.fail_writes:
+                if outer.fail_writes or outer.fail_step == "upload":
                     return self._send(500)
                 parts = urlparse(self.path).path.split("/artifacts/", 2)
                 run_id = parts[1].split("/")[1]
@@ -191,26 +203,27 @@ def test_exploratory_results_go_to_separate_experiment(logger_mod, tmp_path):
         assert info["experiment"] == "castellan-benchmarks-exploratory"
 
 
-def test_failed_write_fails_qualification_but_only_warns_otherwise(logger_mod, tmp_path, capsys):
+def test_failed_write_fails_with_or_without_qualification(logger_mod, tmp_path):
     path = _write(tmp_path, _paired_doc())
     with FakeMLflow(fail_writes=True) as fake:
-        with pytest.raises(logger_mod.MLflowLogError):
-            logger_mod.log_results_file(path, tracking_uri=fake.uri, qualification=True)
-        assert logger_mod.log_results_file(path, tracking_uri=fake.uri, qualification=False) is None
-    assert "Warning" in capsys.readouterr().err
+        for qualification in (True, False):
+            with pytest.raises(logger_mod.MLflowLogError):
+                logger_mod.log_results_file(path, tracking_uri=fake.uri, qualification=qualification)
 
 
-def test_unreachable_server_fails_qualification(logger_mod, tmp_path):
+def test_unreachable_server_fails_with_or_without_qualification(logger_mod, tmp_path):
     path = _write(tmp_path, _paired_doc())
-    with pytest.raises(logger_mod.MLflowLogError):
-        logger_mod.log_results_file(path, tracking_uri="http://127.0.0.1:9", qualification=True)
+    for qualification in (True, False):
+        with pytest.raises(logger_mod.MLflowLogError):
+            logger_mod.log_results_file(path, tracking_uri="http://127.0.0.1:9", qualification=qualification)
 
 
-def test_readback_mismatch_fails_qualification(logger_mod, tmp_path):
+def test_readback_mismatch_fails_with_or_without_qualification(logger_mod, tmp_path):
     path = _write(tmp_path, _paired_doc())
     with FakeMLflow(corrupt_readback=True) as fake:
-        with pytest.raises(logger_mod.MLflowLogError):
-            logger_mod.log_results_file(path, tracking_uri=fake.uri, qualification=True)
+        for qualification in (True, False):
+            with pytest.raises(logger_mod.MLflowLogError):
+                logger_mod.log_results_file(path, tracking_uri=fake.uri, qualification=qualification)
 
 
 def test_raw_text_fields_are_refused(logger_mod, tmp_path):
@@ -238,7 +251,7 @@ def test_cli_exit_codes_and_no_mlflow_package_needed(logger_mod, tmp_path):
         w = subprocess.run([sys.executable, str(SCRIPT), str(path), "--tracking-uri", fake.uri],
                            capture_output=True, text=True, env=env)
     assert q.returncode == 3
-    assert w.returncode == 0
+    assert w.returncode == 3
     with FakeMLflow() as fake:
         ok = subprocess.run([sys.executable, str(SCRIPT), str(path), "--tracking-uri", fake.uri, "--qualification"],
                             capture_output=True, text=True, env=env)

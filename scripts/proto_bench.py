@@ -3,7 +3,7 @@
 
 Runs zero-cost Tier 1 retrieval benchmarking against the frozen V25 LongMemEval-500
 corpus, computes calibrated projected accuracy against the historical baseline,
-and logs execution history to MLflow experiment 'castellan-memory-benchmarks'.
+and records every attempt in Castellan's own MLflow (default http://127.0.0.1:5001).
 
 Safety & Isolation Guarantees:
 - Strictly read-only: pool enforces default_transaction_read_only = 'on'.
@@ -30,9 +30,6 @@ import re
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -51,8 +48,6 @@ DEFAULT_CHECKPOINT = (
     REPO_ROOT.parent
     / "Codex/hermes-memory/docs/evals/longmemeval/500_run/artifacts/full-c3-v25/lme_full_ingest_checkpoint.json"
 )
-MLFLOW_URI = os.environ.get("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000")
-EXPERIMENT_NAME = "castellan-memory-benchmarks"
 
 SPAN_RE = re.compile(r'<span[^>]*\bid="(\d+)"')
 
@@ -244,129 +239,6 @@ def score_retrieval(
     }
 
 
-class MLflowLogger:
-    """Zero-dependency REST client for MLflow tracking."""
-
-    def __init__(self, base_uri: str = MLFLOW_URI, experiment_name: str = EXPERIMENT_NAME):
-        self.base_uri = base_uri.rstrip("/")
-        self.experiment_name = experiment_name
-        self.experiment_id: Optional[str] = None
-        self.run_id: Optional[str] = None
-
-    def _post(self, endpoint: str, data: dict) -> dict:
-        req = urllib.request.Request(
-            f"{self.base_uri}/api/2.0/mlflow/{endpoint}",
-            headers={"Content-Type": "application/json"},
-            data=json.dumps(data).encode(),
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return json.loads(resp.read())
-
-    def _get(self, endpoint: str) -> dict:
-        req = urllib.request.Request(f"{self.base_uri}/api/2.0/mlflow/{endpoint}")
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return json.loads(resp.read())
-
-    def init_experiment(self) -> bool:
-        try:
-            url = f"experiments/get-by-name?experiment_name={self.experiment_name}"
-            data = self._get(url)
-            self.experiment_id = data["experiment"]["experiment_id"]
-            return True
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                try:
-                    data = self._post("experiments/create", {"name": self.experiment_name})
-                    self.experiment_id = data["experiment_id"]
-                    return True
-                except Exception:
-                    return False
-            return False
-        except Exception:
-            return False
-
-    def start_run(self, run_name: str, tags: dict[str, str]) -> Optional[str]:
-        if not self.experiment_id:
-            if not self.init_experiment():
-                return None
-        now_ms = int(time.time() * 1000)
-        tag_list = [{"key": k, "value": str(v)} for k, v in tags.items()]
-        tag_list.append({"key": "mlflow.runName", "value": run_name})
-        try:
-            res = self._post(
-                "runs/create",
-                {
-                    "experiment_id": self.experiment_id,
-                    "start_time": now_ms,
-                    "run_name": run_name,
-                    "tags": tag_list,
-                },
-            )
-            self.run_id = res["run"]["info"]["run_id"]
-            return self.run_id
-        except Exception as ex:
-            print(f"Warning: Failed to create MLflow run: {ex}", file=sys.stderr)
-            return None
-
-    def log_results(self, params: dict[str, Any], metrics: dict[str, float]):
-        if not self.run_id:
-            return
-        now_ms = int(time.time() * 1000)
-        param_list = [{"key": k, "value": str(v)} for k, v in params.items()]
-        metric_list = [
-            {"key": k, "value": float(v), "timestamp": now_ms, "step": 0}
-            for k, v in metrics.items()
-            if isinstance(v, (int, float)) and not math.isnan(v)
-        ]
-        try:
-            self._post(
-                "runs/log-batch",
-                {"run_id": self.run_id, "params": param_list, "metrics": metric_list},
-            )
-        except Exception as ex:
-            print(f"Warning: Failed to log batch to MLflow: {ex}", file=sys.stderr)
-
-    def set_tag(self, key: str, value: str):
-        if not self.run_id:
-            return
-        try:
-            self._post("runs/set-tag", {"run_id": self.run_id, "key": key, "value": value})
-        except Exception:
-            pass
-
-    def upload_artifact(self, filename: str, data_bytes: bytes) -> bool:
-        if not self.run_id or not self.experiment_id:
-            return False
-        url = f"{self.base_uri}/api/2.0/mlflow-artifacts/artifacts/{self.experiment_id}/{self.run_id}/artifacts/{filename}"
-        req = urllib.request.Request(
-            url,
-            data=data_bytes,
-            headers={"Content-Type": "application/json"},
-            method="PUT",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                return resp.status in (200, 201)
-        except Exception as ex:
-            print(f"Warning: Failed to upload artifact to MLflow: {ex}", file=sys.stderr)
-            return False
-
-    def finish_run(self, status: str = "FINISHED"):
-        if not self.run_id:
-            return
-        try:
-            self._post(
-                "runs/update",
-                {
-                    "run_id": self.run_id,
-                    "status": status,
-                    "end_time": int(time.time() * 1000),
-                },
-            )
-        except Exception:
-            pass
-
-
 async def run_benchmark(
     *,
     dsn: Optional[str] = None,
@@ -377,6 +249,38 @@ async def run_benchmark(
     qualification: bool = False,
     mlflow_uri: Optional[str] = None,
     mlflow_experiment: Optional[str] = None,
+) -> dict:
+    from scripts.castellan_mlflow_log import recorded_attempt
+
+    mode = "canary" if canary else ("limit" if limit is not None else "full")
+    try:
+        sha = subprocess.run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    except Exception:
+        sha = None
+    with recorded_attempt(benchmark="proto", mode=mode, enabled=not no_mlflow,
+                          tracking_uri=mlflow_uri, experiment=mlflow_experiment,
+                          git_commit=sha) as attempt:
+        if attempt is not None:
+            attempt.stage = "benchmark"
+        return await _run_benchmark(
+            dsn=dsn, limit=limit, canary=canary, no_mlflow=no_mlflow, tag=tag,
+            qualification=qualification, mlflow_uri=mlflow_uri,
+            mlflow_experiment=mlflow_experiment, attempt=attempt,
+        )
+
+
+async def _run_benchmark(
+    *,
+    dsn: Optional[str] = None,
+    limit: Optional[int] = None,
+    canary: bool = False,
+    no_mlflow: bool = False,
+    tag: str = "",
+    qualification: bool = False,
+    mlflow_uri: Optional[str] = None,
+    mlflow_experiment: Optional[str] = None,
+    attempt=None,
 ) -> dict:
     import asyncpg
 
@@ -642,30 +546,27 @@ async def run_benchmark(
 
     # MLflow Logging (shared Castellan logger; results file is already written above)
     mlflow_url = None
-    mlflow_failed = False
-    if not no_mlflow:
-        from scripts.castellan_mlflow_log import MLflowLogError, log_results_file
-
+    if attempt is not None:
+        # Log into this attempt's own run. Any write or read-back failure raises and,
+        # through recorded_attempt, marks the attempt FAILED and exits non-zero.
         try:
             dataset_sha256 = hashlib.sha256(DEFAULT_DATASET.read_bytes()).hexdigest()
         except OSError:
             dataset_sha256 = None
-        try:
-            info = log_results_file(
-                artifact_path,
-                tracking_uri=mlflow_uri,
-                experiment=mlflow_experiment,
-                qualification=qualification,
-                dataset_sha256=dataset_sha256,
-                git_commit=git_sha,
-                extra_tags={"tag": tag} if tag else None,
-            )
-        except MLflowLogError as ex:
-            print(f"ERROR: {ex}", file=sys.stderr)
-            info = None
-            mlflow_failed = True
-        if info:
-            mlflow_url = info["url"]
+        info = attempt.complete(
+            artifact_path,
+            dataset_sha256=dataset_sha256,
+            git_commit=git_sha,
+            # Only a formal run whose verdict is PARITY (PASS) can be release evidence;
+            # REGRESSION (FAIL) and exploratory subsets are logged with release_evidence=false.
+            benchmark_ok=verdict == "PARITY (PASS)",
+            extra_tags={"tag": tag} if tag else None,
+        )
+        mlflow_url = info["url"]
+    elif no_mlflow:
+        from scripts.castellan_mlflow_log import mark_not_release_evidence
+
+        mark_not_release_evidence(artifact_path)
 
     return {
         "projected_sonnet": proj_sonnet,
@@ -674,7 +575,6 @@ async def run_benchmark(
         "mean_ndcg_at_8": mean_ndcg,
         "artifact_path": str(artifact_path),
         "mlflow_url": mlflow_url,
-        "mlflow_failed": mlflow_failed,
     }
 
 
@@ -687,11 +587,15 @@ def main():
     parser.add_argument(
         "--limit", type=int, default=None, help="Limit number of questions (exploratory)"
     )
-    parser.add_argument("--no-mlflow", action="store_true", help="Disable MLflow logging")
+    parser.add_argument(
+        "--no-mlflow",
+        action="store_true",
+        help="Development opt-out: record nothing in MLflow; the result is marked not release evidence",
+    )
     parser.add_argument(
         "--qualification",
         action="store_true",
-        help="Qualification run: exit non-zero if any MLflow write or read-back fails",
+        help="Accepted for compatibility; any MLflow write or read-back failure fails the run anyway",
     )
     parser.add_argument(
         "--mlflow-uri",
@@ -707,7 +611,7 @@ def main():
     )
     args = parser.parse_args()
 
-    summary = asyncio.run(
+    asyncio.run(
         run_benchmark(
             dsn=args.dsn,
             limit=args.limit,
@@ -719,8 +623,6 @@ def main():
             mlflow_experiment=args.mlflow_experiment,
         )
     )
-    if summary.get("mlflow_failed"):
-        raise SystemExit(3)
 
 
 if __name__ == "__main__":

@@ -24,3 +24,12 @@ UI: http://127.0.0.1:5001
 | `scripts/castellan_mlflow_registry.py` | Register versions with lineage, register a challenger, compare, promote (needs `--confirm castellan` after Ray's yes), show |
 
 All three use only the Python standard library and talk to MLflow over HTTP.
+
+## Attempts and failures
+
+Each benchmark attempt is recorded in MLflow before work starts (run `RUNNING`,
+`attempt_status=started`) and finished in the same run (`FINISHED`, `attempt_status=completed`).
+Crashes, Ctrl-C and catchable termination signals mark the run `FAILED`; a SIGKILL leaves it
+visibly `RUNNING`. Any MLflow write or read-back failure fails the benchmark with a non-zero
+exit, with or without `--qualification`. `--no-mlflow` is a development opt-out and marks the
+result as not release evidence. See `AGENTS.md` in this folder for details.
