@@ -20,6 +20,7 @@ Standard library only; talks to the Castellan MLflow server over HTTP.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -32,6 +33,10 @@ from typing import Any
 DEFAULT_TRACKING_URI = "http://127.0.0.1:5001"
 DEFAULT_MODEL_NAME = "castellan"
 MODEL_TYPE = "castellan-code-version"
+HISTORICAL_EVIDENCE_RUNS = frozenset({
+    "f6481fb8d833464fa21901ea7d0a891b",  # champion, accepted MVP paired full 9a29df58
+    "d0725e84755c4963b10d9a746cf558d4",  # v1.8.0 baseline
+})
 LINEAGE_KEYS = ("git_commit", "dataset_sha256", "results_sha256", "results_run_id", "version_label",
                 "role", "evidence")
 
@@ -65,6 +70,17 @@ class Client:
     def post(self, endpoint: str, data: dict, ok404: bool = False) -> dict | None:
         return self.call("POST", f"/api/2.0/mlflow/{endpoint}", data, ok404=ok404)
 
+    def download(self, run_id: str, path: str) -> bytes:
+        q = urllib.parse.urlencode({"path": path, "run_uuid": run_id})
+        req = urllib.request.Request(self.base_uri + "/get-artifact?" + q, method="GET")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            raise RegistryError(f"GET artifact {path}: HTTP {e.code}") from e
+        except (urllib.error.URLError, OSError) as e:
+            raise RegistryError(f"GET artifact {path}: {e}") from e
+
 
 def _kv(items: list[dict] | None) -> dict[str, str]:
     return {i["key"]: i["value"] for i in items or []}
@@ -96,11 +112,16 @@ def find_version_by_label(c: Client, name: str, label: str) -> dict | None:
 def evidence_problem(run: dict) -> str | None:
     """Why a run cannot back a registered version, challenger or champion; None if it can.
 
-    Runs logged before attempt tracking have no attempt_status tag and are judged by status only.
+    Historical runs are eligible only if they are one of the two runs already behind the
+    registered versions (f6481fb8, champion 9a29df58; d0725e84, v1.8.0 baseline). Any other
+    run must be a completed benchmark attempt with release_evidence=true; require_evidence_run
+    then also checks the stored results file itself.
     """
     info = run.get("info", {})
     tags = _kv(run.get("data", {}).get("tags"))
     status = info.get("status")
+    if tags.get("historical") == "true" and info.get("run_id") not in HISTORICAL_EVIDENCE_RUNS:
+        return "historical run is not one of the runs behind the registered versions"
     if status != "FINISHED":
         return f"run status is {status}, not FINISHED (failed or unfinished attempt)"
     attempt = tags.get("attempt_status")
@@ -129,6 +150,39 @@ def evidence_problem(run: dict) -> str | None:
     verdict = tags.get("verdict")
     if verdict is not None and verdict != "PARITY (PASS)":
         return f"benchmark verdict is {verdict!r}, not PARITY (PASS)"
+    if tags.get("historical") != "true":
+        if attempt is None:
+            return "run is not a recorded benchmark attempt"
+        if tags.get("benchmark_kind") != "paired":
+            return "run is not a paired benchmark"
+        if tags.get("release_evidence") != "true":
+            return "run is not marked release_evidence=true"
+        if tags.get("evidence_content_check") != "passed":
+            return "results content check did not pass"
+    return None
+
+
+def paired_content_problem(doc: dict, attempt_commit: str | None) -> str | None:
+    """Same content rule as scripts/castellan_mlflow_log.py, applied to the stored results file."""
+    meta = doc.get("meta") or {}
+    if meta.get("mode") != "full":
+        return f"results mode is {meta.get('mode')!r}, not 'full'"
+    records = doc.get("results")
+    if not isinstance(records, list) or len(records) != 500:
+        n = len(records) if isinstance(records, list) else 0
+        return f"results hold {n} records, not 500"
+    ids = [x.get("question_id") for x in records if isinstance(x, dict)]
+    if len(ids) != 500 or any(not isinstance(i, str) or not i for i in ids) or len(set(ids)) != 500:
+        return "results do not hold 500 distinct questions"
+    good = sum(1 for x in records if x.get("valid") is True and isinstance(x.get("match"), dict)
+               and x["match"] and all(v is True for v in x["match"].values()))
+    if good != 500:
+        return f"only {good} of 500 questions are valid and matching"
+    candidate = meta.get("candidate_sha")
+    if not isinstance(candidate, str) or not re.fullmatch(r"[0-9a-f]{40}", candidate):
+        return "results carry no full candidate commit"
+    if not isinstance(attempt_commit, str) or candidate != attempt_commit:
+        return "results candidate commit does not match the attempt commit"
     return None
 
 
@@ -137,6 +191,19 @@ def require_evidence_run(c: Client, run_id: str, what: str) -> dict:
     problem = evidence_problem(run)
     if problem:
         raise RegistryError(f"refusing to {what}: run {run_id}: {problem}")
+    tags = _kv(run.get("data", {}).get("tags"))
+    if tags.get("historical") != "true":
+        try:
+            raw = c.download(run_id, "results.json")
+            doc = json.loads(raw)
+        except (RegistryError, ValueError) as e:
+            raise RegistryError(f"refusing to {what}: run {run_id}: stored results unreadable ({e})") from e
+        sha = tags.get("results_sha256")
+        if sha and hashlib.sha256(raw).hexdigest() != sha:
+            raise RegistryError(f"refusing to {what}: run {run_id}: stored results do not match results_sha256")
+        problem = paired_content_problem(doc, tags.get("attempt_git_commit"))
+        if problem:
+            raise RegistryError(f"refusing to {what}: run {run_id}: {problem}")
     return run
 
 

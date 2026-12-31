@@ -75,13 +75,31 @@ def test_any_failing_write_step_raises(log, tmp_path_factory, step, qualificatio
 
 # --- Gap 2: every attempt recorded -----------------------------------------------------
 
-def test_attempt_started_before_work_and_completed_in_same_run(log, tmp_path):
-    doc = _paired_doc()
+def _full_500_doc(candidate="a" * 40):
+    doc = _paired_doc(500)
     doc["meta"]["mode"] = "full"
-    path = _write(tmp_path, doc)
+    doc["meta"]["candidate_sha"] = candidate
+    return doc
+
+
+SAVED_FULL = Path.home() / "Documents/castellan-mvp-eval-results-9a29df58/full.json"
+CHAMPION_RUN = "f6481fb8d833464fa21901ea7d0a891b"
+BASELINE_RUN = "d0725e84755c4963b10d9a746cf558d4"
+
+
+def _saved_full_or_synthetic(tmp_path):
+    if SAVED_FULL.exists():
+        p = tmp_path / "full.json"
+        p.write_bytes(SAVED_FULL.read_bytes())
+        return p, json.loads(SAVED_FULL.read_text())["meta"]["candidate_sha"]
+    return _write(tmp_path, _full_500_doc()), "a" * 40
+
+
+def test_attempt_started_before_work_and_completed_in_same_run(log, tmp_path):
+    path, commit = _saved_full_or_synthetic(tmp_path)
     with FakeMLflow() as fake:
         with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri,
-                                  git_commit="a" * 40) as attempt:
+                                  git_commit=commit) as attempt:
             assert len(fake.runs) == 1
             run = fake.runs[attempt.run_id]
             assert run["info"]["status"] == "RUNNING"
@@ -227,8 +245,8 @@ def test_unfinished_or_failed_status_is_never_evidence(reg, status):
 
 
 def test_registry_evidence_rules(reg):
-    assert reg.evidence_problem(_run("FINISHED")) is None  # legacy run without attempt tags
-    assert reg.evidence_problem(_run("FINISHED", attempt_status="completed", release_evidence="true")) is None
+    assert reg.evidence_problem(_run("FINISHED")) is not None  # untracked run is not an attempt
+    assert reg.evidence_problem(_eligible()) is None
     assert reg.evidence_problem(_run("FINISHED", attempt_status="failed")) is not None
     assert reg.evidence_problem(_run("FINISHED", attempt_status="started")) is not None
     assert reg.evidence_problem(_run("FINISHED", release_evidence="false")) is not None
@@ -275,17 +293,20 @@ def test_standalone_logger_output_is_never_release_evidence(log, reg, tmp_path):
 
 
 def test_registry_blocks_replays_pipeline_checks_but_keeps_history(reg):
-    # existing historical runs and the champion lineage: FINISHED, historical=true, no attempt tags
-    assert reg.evidence_problem(_run("FINISHED", historical="true",
-                                     import_kind="accepted_mvp_paired")) is None
-    assert reg.evidence_problem(_run("FINISHED", historical="true",
-                                     import_kind="copied_from_tokyo_eye_mlflow")) is None
+    # only the historical runs behind registered versions stay eligible
+    assert reg.evidence_problem(_run_id(CHAMPION_RUN, "FINISHED", historical="true", mode="full",
+                                        import_kind="accepted_mvp_paired")) is None
+    assert reg.evidence_problem(_run_id(BASELINE_RUN, "FINISHED", historical="true",
+                                        import_kind="copied_from_tokyo_eye_mlflow")) is None
+    # a stray historical canary cannot be registered
+    assert reg.evidence_problem(_run_id("7bb53d89" + "0" * 24, "FINISHED", historical="true",
+                                        import_kind="copied_from_tokyo_eye_mlflow")) is not None
     # the Dec 23 live pipeline check
     assert reg.evidence_problem(_run("FINISHED", pipeline_check="live", release_result="false")) is not None
     # replays logged before this change
     assert reg.evidence_problem(_run("FINISHED", replay="true")) is not None
     # completed live attempt
-    assert reg.evidence_problem(_run("FINISHED", attempt_status="completed", release_evidence="true")) is None
+    assert reg.evidence_problem(_eligible()) is None
 
 
 # --- Hole 1: verify contents before FINISHED / release_evidence=true, read back all tags ---
@@ -419,7 +440,7 @@ def test_only_passing_full_paired_is_release_evidence(log, reg, tmp_path_factory
             info = attempt.complete(path, benchmark_ok=benchmark_ok)
         run = fake.runs[info["run_id"]]
         tags = _tags(run)
-        should_be_evidence = (kind == "paired" and mode == "full" and benchmark_ok)
+        should_be_evidence = False  # these documents never hold 500 distinct questions
         assert info["release_evidence"] is should_be_evidence
         assert tags["release_evidence"] == ("true" if should_be_evidence else "false")
         if should_be_evidence:
@@ -437,12 +458,14 @@ def test_registry_refuses_canary_and_new_proto_even_without_release_evidence_tag
                                      historical="true")) is not None
     # A new legacy-engine proto run (not historical) must never be registered/promoted.
     assert reg.evidence_problem(_run("FINISHED", benchmark_kind="proto", mode="full")) is not None
-    # Historical full runs (including champion 9a29df58 and v1.8.0 baseline) remain allowed.
+    # Historical full runs behind registered versions remain allowed, only by run id.
+    assert reg.evidence_problem(_run_id(CHAMPION_RUN, "FINISHED", historical="true", mode="full",
+                                        import_kind="accepted_mvp_paired")) is None
+    assert reg.evidence_problem(_run_id(BASELINE_RUN, "FINISHED", historical="true", run_flavor="full",
+                                        verdict="PARITY (PASS)",
+                                        import_kind="copied_from_tokyo_eye_mlflow")) is None
     assert reg.evidence_problem(_run("FINISHED", historical="true", mode="full",
-                                     import_kind="accepted_mvp_paired")) is None
-    assert reg.evidence_problem(_run("FINISHED", historical="true", run_flavor="full",
-                                     verdict="PARITY (PASS)",
-                                     import_kind="copied_from_tokyo_eye_mlflow")) is None
+                                     import_kind="accepted_mvp_paired")) is not None
 
 
 # --- Hole 4: proto_bench.py exits non-zero on REGRESSION (FAIL) ------------------------
@@ -476,3 +499,109 @@ def test_proto_bench_exits_zero_on_parity_or_exploratory(monkeypatch):
         monkeypatch.setattr(mod, "run_benchmark", fake_run)
         monkeypatch.setattr(sys, "argv", ["proto_bench.py", "--canary", "--no-mlflow"])
         mod.main()  # should not raise SystemExit(non-zero)
+
+
+def _run_id(run_id, status, **tags):
+    run = _run(status, **tags)
+    run["info"]["run_id"] = run_id
+    return run
+
+
+def _eligible():
+    return _run("FINISHED", attempt_status="completed", release_evidence="true",
+                benchmark_kind="paired", mode="full", evidence_content_check="passed")
+
+
+# --- Content required for release evidence ---------------------------------------------
+
+def test_saved_full_results_are_release_evidence(log, reg, tmp_path):
+    path, commit = _saved_full_or_synthetic(tmp_path)
+    with FakeMLflow() as fake:
+        with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri,
+                                  git_commit=commit) as attempt:
+            info = attempt.complete(path)
+        run = fake.runs[info["run_id"]]
+        assert info["release_evidence"] is True
+        assert _tags(run)["evidence_content_check"] == "passed"
+        assert reg.evidence_problem(run) is None
+        assert reg.paired_content_problem(json.loads(path.read_text()), commit) is None
+
+
+def test_relabeled_canary_is_not_release_evidence(log, reg, tmp_path):
+    src = SAVED_LIVE if SAVED_LIVE.exists() else None
+    doc = json.loads(src.read_text()) if src else _paired_doc(30)
+    doc["meta"]["mode"] = "full"
+    path = _write(tmp_path, doc)
+    commit = doc["meta"].get("candidate_sha") or "a" * 40
+    with FakeMLflow() as fake:
+        with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri,
+                                  git_commit=commit) as attempt:
+            info = attempt.complete(path)
+        run = fake.runs[info["run_id"]]
+        assert info["release_evidence"] is False
+        assert _tags(run)["release_evidence"] == "false"
+        assert run["info"]["status"] == "FINISHED"
+        assert reg.evidence_problem(run) is not None
+
+
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(defect=st.sampled_from(["none", "drop", "duplicate", "invalid", "mismatch", "no_match",
+                               "wrong_commit", "no_attempt_commit", "short_candidate"]),
+       idx=st.integers(min_value=0, max_value=499))
+def test_release_evidence_requires_500_distinct_valid_matching_and_same_commit(
+        log, reg, tmp_path_factory, defect, idx):
+    tmp_path = tmp_path_factory.mktemp("content")
+    doc = _full_500_doc()
+    commit = "a" * 40
+    if defect == "drop":
+        doc["results"].pop(idx)
+    elif defect == "duplicate":
+        doc["results"][idx]["question_id"] = doc["results"][(idx + 1) % 500]["question_id"]
+    elif defect == "invalid":
+        doc["results"][idx]["valid"] = False
+    elif defect == "mismatch":
+        doc["results"][idx]["match"]["sha256"] = False
+    elif defect == "no_match":
+        doc["results"][idx]["match"] = {}
+    elif defect == "wrong_commit":
+        commit = "b" * 40
+    elif defect == "short_candidate":
+        doc["meta"]["candidate_sha"] = "a" * 8
+    attempt_commit = None if defect == "no_attempt_commit" else commit
+    path = _write(tmp_path, doc)
+    with FakeMLflow() as fake:
+        with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri,
+                                  git_commit=attempt_commit) as attempt:
+            info = attempt.complete(path)
+        run = fake.runs[info["run_id"]]
+        expected = defect == "none"
+        assert info["release_evidence"] is expected
+        assert (reg.evidence_problem(run) is None) is expected
+        assert (log.paired_content_problem(doc, attempt_commit) is None) is expected
+        assert (reg.paired_content_problem(doc, attempt_commit) is None) is expected
+
+
+def test_registry_checks_stored_results_not_only_tags(log, reg, tmp_path):
+    # A run whose tags claim release evidence but whose stored file is a relabeled canary is refused.
+    doc = _paired_doc(30)
+    doc["meta"]["mode"] = "full"
+    path = _write(tmp_path, doc)
+    with FakeMLflow() as fake:
+        with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri,
+                                  git_commit="a" * 40) as attempt:
+            info = attempt.complete(path)
+        run = fake.runs[info["run_id"]]
+        for t in run["data"]["tags"]:
+            if t["key"] in ("release_evidence", "evidence_content_check"):
+                t["value"] = "true" if t["key"] == "release_evidence" else "passed"
+        assert reg.evidence_problem(run) is None  # tags alone look fine
+        client = reg.Client(fake.uri)
+        with pytest.raises(reg.RegistryError, match="500"):
+            reg.require_evidence_run(client, info["run_id"], "register a version")
+
+    path, commit = _saved_full_or_synthetic(tmp_path)
+    with FakeMLflow() as fake:
+        with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri,
+                                  git_commit=commit) as attempt:
+            info = attempt.complete(path)
+        reg.require_evidence_run(reg.Client(fake.uri), info["run_id"], "register a version")

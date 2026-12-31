@@ -32,6 +32,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import signal
 import statistics
 import sys
@@ -464,6 +465,45 @@ def safe_failure_summary(exc: BaseException, stage: str) -> dict[str, str]:
             "failure_traceback_sha256": hashlib.sha256(tb.encode("utf-8", "replace")).hexdigest()}
 
 
+FULL_PAIRED_QUESTIONS = 500
+_FULL_SHA_RE = re.compile(r"[0-9a-f]{40}")
+
+
+def paired_content_problem(doc: dict, attempt_commit: str | None) -> str | None:
+    """Why a paired results document is not the full 500-question release benchmark; None if it is.
+
+    Requires mode "full", exactly 500 records with 500 distinct question ids, every record
+    valid with every match field true, and meta.candidate_sha equal to the attempt's commit.
+    """
+    meta = doc.get("meta") or {}
+    if meta.get("mode") != "full":
+        return f"results mode is {meta.get('mode')!r}, not 'full'"
+    records = doc.get("results")
+    if not isinstance(records, list) or len(records) != FULL_PAIRED_QUESTIONS:
+        n = len(records) if isinstance(records, list) else 0
+        return f"results hold {n} records, not {FULL_PAIRED_QUESTIONS}"
+    ids = [r.get("question_id") for r in records if isinstance(r, dict)]
+    if len(ids) != FULL_PAIRED_QUESTIONS or any(not isinstance(i, str) or not i for i in ids):
+        return "some records have no question id"
+    if len(set(ids)) != FULL_PAIRED_QUESTIONS:
+        return f"results hold {len(set(ids))} distinct questions, not {FULL_PAIRED_QUESTIONS}"
+    good = 0
+    for r in records:
+        match = r.get("match")
+        if r.get("valid") is True and isinstance(match, dict) and match and all(v is True for v in match.values()):
+            good += 1
+    if good != FULL_PAIRED_QUESTIONS:
+        return f"only {good} of {FULL_PAIRED_QUESTIONS} questions are valid and matching"
+    candidate = meta.get("candidate_sha")
+    if not isinstance(candidate, str) or not _FULL_SHA_RE.fullmatch(candidate):
+        return "results carry no full candidate commit"
+    if not isinstance(attempt_commit, str) or not _FULL_SHA_RE.fullmatch(attempt_commit):
+        return "attempt has no full commit to compare with the results"
+    if candidate != attempt_commit:
+        return "results candidate commit does not match the attempt commit"
+    return None
+
+
 class Attempt:
     """One benchmark attempt, recorded as exactly one MLflow run."""
 
@@ -560,12 +600,18 @@ class Attempt:
             # Only a passing full 500-question paired benchmark can be release evidence.
             # Legacy-engine proto runs (judged by projection) and 30-question canaries are
             # logged for tracking/pre-checks with release_evidence=false.
+            attempt_commit = git_commit or self.git_commit
+            content_problem = (paired_content_problem(doc, attempt_commit)
+                               if payload["tags"].get("benchmark_kind") == "paired"
+                               else "not a paired benchmark")
             evidence = (
                 payload["tags"].get("benchmark_kind") == "paired"
                 and payload["tags"].get("mode") == "full"
                 and bool(benchmark_ok)
                 and not payload["exploratory"]
+                and content_problem is None
             )
+            candidate = (doc.get("meta") or {}).get("candidate_sha") if isinstance(doc.get("meta"), dict) else None
             # Phase 1: write all params, metrics, artifacts and content tags while the run
             # is still RUNNING with attempt_status=verifying and release_evidence=false.
             # If any write or read-back fails, the run cannot become acceptable evidence
@@ -575,6 +621,9 @@ class Attempt:
                 "attempt_id": self.attempt_id,
                 "attempt_benchmark": self.benchmark,
                 "benchmark_ok": "true" if benchmark_ok else "false",
+                "attempt_git_commit": str(attempt_commit or ""),
+                "results_candidate_sha": str(candidate or ""),
+                "evidence_content_check": "passed" if content_problem is None else "failed",
                 ATTEMPT_TAG: "verifying",
                 EVIDENCE_TAG: "false",
                 "mlflow.runName": payload["run_name"],

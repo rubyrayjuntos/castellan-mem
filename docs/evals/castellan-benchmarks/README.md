@@ -33,6 +33,6 @@ finalized in the same run (`FINISHED`, `attempt_status=completed`). Crashes, ret
 exiting without completing, Ctrl-C and catchable termination signals mark the run `FAILED`; a
 SIGKILL leaves it visibly `RUNNING`. Any MLflow write or read-back failure fails the benchmark
 with a non-zero exit, with or without `--qualification`. Only a passing full 500-question
-paired run gets `release_evidence=true`; canaries and legacy `proto_bench.py` runs get
+paired run whose file holds 500 distinct valid matching questions for the attempt's commit gets `release_evidence=true`; canaries and legacy `proto_bench.py` runs get
 `release_evidence=false`. `--no-mlflow` is a development opt-out and marks the result as not
 release evidence. See `AGENTS.md` in this folder for details.

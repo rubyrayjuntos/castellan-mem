@@ -166,7 +166,11 @@ How benchmark attempts are recorded:
   writes before `fail()` runs.
 - Narrow release-evidence rule (BETA-07): `release_evidence=true` is set ONLY on a completed,
   passing full 500-question paired benchmark (`benchmark_kind=paired`, `mode=full`,
-  `benchmark_ok=true`). Paired 30-question canaries (`mode=canary`) are logged as fast
+  `benchmark_ok=true`) whose results file actually holds 500 records with 500 distinct
+  question ids, every record valid and every match field true, and whose
+  `meta.candidate_sha` equals the commit the attempt was recorded for. The mode label alone
+  is not enough: a 30-question canary file relabeled `mode=full` gets
+  `release_evidence=false`. Paired 30-question canaries (`mode=canary`) are logged as fast
   pre-checks with `release_evidence=false` so a canary alone cannot be mistaken for the full
   500-question benchmark. `scripts/proto_bench.py` runs the legacy v1.8.0 engine and judges by a
   calibrated projection, so it always gets `release_evidence=false` (and exits non-zero on
@@ -180,9 +184,14 @@ How benchmark attempts are recorded:
   `FINISHED`, whose `attempt_status` is not `completed`, or that has `release_evidence=false`,
   `benchmark_ok=false`, `replay=true`, `logged_by=standalone_logger`, `release_result=false`,
   `pipeline_check`, a non-historical `benchmark_kind=proto`, a `mode`/`run_flavor` other than
-  `full`, or a `verdict` other than `PARITY (PASS)`. Existing historical full runs, including
-  the champion `9a29df58` (`f6481fb8`, `mode=full`, `historical=true`) and the v1.8.0 baseline
-  (`d0725e84`, `run_flavor=full`, `historical=true`), stay usable.
+  `full`, or a `verdict` other than `PARITY (PASS)`. A run that is not historical must also be
+  a recorded attempt marked `release_evidence=true` whose content check passed, and the
+  registry then downloads the stored `results.json`, checks its SHA-256 against
+  `results_sha256`, and applies the same 500-question content rule, comparing
+  `meta.candidate_sha` with the `attempt_git_commit` tag. Historical runs are eligible only
+  when they are the runs already behind the registered versions: the champion `9a29df58`
+  (`f6481fb8`) and the v1.8.0 baseline (`d0725e84`). Other historical runs, including the
+  historical canary `7bb53d89`, are refused.
 
 Paired benchmark notes:
 
