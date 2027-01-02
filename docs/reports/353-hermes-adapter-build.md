@@ -38,14 +38,19 @@ stalled for 30 seconds drop admission. Host `_owner_allows` / caller-scope and
 host stuck-call gates remain authoritative; the adapter also checks direct entry
 points and bounds its own outstanding work. Host write callbacks only queue work;
 last_status distinguishes queued/unconfirmed from core admission and completion.
+Refusals, timeouts, incomplete operations and errors also log safe status/code
+warnings, never raw driver messages, recalled text or credentials.
 Shutdown flushes, then exits the public core context; session end calls public
 `end_session` without closing it. Session switches never re-ingest copied history.
 
 Prefetch waits at most 250 ms, retains an exact query/session future across a cold
-model timeout, and uses the same public API for background queueing. It never
+model timeout, and uses the same public API for background queueing. Completed failed futures
+are discarded so later requests can recover rather than replay a stale error. It never
 creates a competing retrieval engine. A cold first request can return no evidence
 with an explicit timeout; subsequent matching calls consume the completed result.
-Every delivered block is checked against `MEMORY_CONTEXT_MAX_CHARS == 6000` and
+Only the core renderer's outer whitespace envelope is stripped (Hermes itself does
+that); evidence/pointer bytes inside the block are unchanged. Every delivered
+block is checked against `MEMORY_CONTEXT_MAX_CHARS == 6000` and
 `assert len(sanitize_memory_context(rendered)) == len(rendered)`. Unsafe or
 oversized output is refused, not silently truncated or re-rendered. Ingress uses
 the host's recursive provider scrub before queuing any turn or note metadata.
@@ -124,9 +129,23 @@ Separate host processes prove restart recall, both tools, note mutations, sessio
 end/switch, same-version wheel reinstall and provider restoration. This does not
 claim historical migration coverage or human level-6 acceptance.
 
-Candidate proof results and redacted evidence are recorded with the final PR.
-No passing end-to-end claim is made until that run completes. The full release
-suite remains required at the exact PR head. Unrelated-profile fingerprints cover
+The initial installed run passed all stages: two conversation rows, both embedded;
+notes 0 → 2 → 2 after replace → 1 after named removal, with the other note still
+retrievable. Owner-disabled removal left rows unchanged. History deletion and
+maintenance were refused. Session end/switch and same-version wheel reinstall
+left two conversation rows and one note; duplicate groups stayed zero. The prior
+`builtin` provider was restored and the shim removed. Container, volume and image
+were independently confirmed absent after cleanup. The 1,875-file fingerprint
+was unchanged (`4b2c27d937de896a02b5d63f5c852e9193308c90e6b04fb35230cf9a4eda793d`).
+
+The PR carries the final clean committed-candidate rerun, source SHA and wheel
+hashes, alongside exact-head CI. The harness refuses a dirty checkout or a
+mismatched explicit candidate SHA. Validation logs include 40 focused parity /
+install / safety tests and three 0.19.0 contract/refusal tests. Removing outer
+whitespace normalization in a disposable source copy makes the rendered-evidence
+invariant test fail; the unmodified candidate passes. Removing reserved-port
+protection likewise causes three negative tests to fail. These RED mutations
+never modify the working tree. Full CI is required before handoff. Unrelated-profile fingerprints cover
 nonsecret stable config/plugin/memory surfaces, excluding credentials, symlink
 traversal and concurrently changing runtime/session files; they are not an
 assertion that the running host's logs stayed frozen.

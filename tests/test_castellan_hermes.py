@@ -256,6 +256,23 @@ def test_cold_prefetch_reuses_future_without_blocking_host(runtime, monkeypatch)
     assert len(calls) == 1
 
 
+def test_prefetch_failed_future_does_not_poison_later_calls(runtime, monkeypatch):
+    import castellan_mem as core
+    provider, _, _ = runtime
+    calls = []
+
+    async def flaky(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise RuntimeError("disposable backend failure")
+        return SimpleNamespace(status="ok", rendered_evidence="<memory>recovered</memory>", recall_count=1)
+
+    monkeypatch.setattr(core, "prefetch", flaky)
+    assert provider.prefetch("same query") == ""
+    assert provider.prefetch("same query") == "<memory>recovered</memory>"
+    assert len(calls) == 2
+
+
 def test_bridge_stuck_gate_and_inflight_limit():
     from castellan_hermes.bridge import Bridge
     # Admission is deterministic under a controlled clock; no deliberately hung threads.

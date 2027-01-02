@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import threading
 from concurrent.futures import Future, TimeoutError
 from pathlib import Path
@@ -82,6 +83,10 @@ class CastellanMemoryProvider(MemoryProvider):
             value = {"status": "returned"}
         with self._lock:
             self._status[operation] = value
+        if isinstance(value, dict) and value.get("status") in {"error", "timeout", "refused", "incomplete"}:
+            logging.getLogger(__name__).warning(
+                "Castellan %s status=%s code=%s", operation,
+                value["status"], value.get("code", value.get("reason", "unavailable")))
 
     def initialize(self, session_id: str, **kwargs: Any) -> None:
         """Bind hermes_home; optional config=CastellanConfig, policy=AuthorityPolicy,
@@ -185,6 +190,7 @@ class CastellanMemoryProvider(MemoryProvider):
         self._recall = None
         if not self._allows("prefetch"):
             return ""
+        future: Future | None = None
         try:
             session = self._session(session_id)
             query = self._redact(query)
@@ -198,9 +204,6 @@ class CastellanMemoryProvider(MemoryProvider):
                     future = self._submit("prefetch", query=query)
                     self._queued = (session, query, future)
             result = future.result(timeout=0.25)
-            with self._lock:
-                if self._queued is not None and self._queued[2] is future:
-                    self._queued = None
             if result.status != "ok":
                 return ""
             # The host sanitizer strips outer envelope whitespace. Core renderers
@@ -224,6 +227,11 @@ class CastellanMemoryProvider(MemoryProvider):
             self._report("prefetch", {"status": "timeout", "code": "host_deadline"})
         except Exception as exc:
             self._report("prefetch", {"status": "error", "code": type(exc).__name__})
+        finally:
+            if future is not None and future.done():
+                with self._lock:
+                    if self._queued is not None and self._queued[2] is future:
+                        self._queued = None
         return ""
 
     def queue_prefetch(self, query: str, *, session_id: str = "") -> None:

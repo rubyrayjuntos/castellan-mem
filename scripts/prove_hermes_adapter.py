@@ -383,6 +383,11 @@ def worker(operation: str, port: int) -> None:
 def prove(args) -> Path:
     if not (3, 11) <= sys.version_info[:2] < (3, 14):
         raise RuntimeError("Hermes 0.19.0 requires Python 3.11--3.13; invoke with python3.13 or python3.12")
+    candidate = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    if args.candidate_sha and args.candidate_sha != candidate:
+        raise RuntimeError("candidate SHA does not match checkout HEAD")
+    if subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain"], text=True).strip():
+        raise RuntimeError("committed clean candidate required for installed proof")
     base = Path(os.environ.get("TMPDIR", str(Path.home() / ".hermes/cache/scratch"))).expanduser().resolve()
     base.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="hermes-adapter-proof-", dir=base))
@@ -399,7 +404,7 @@ def prove(args) -> Path:
     image = name + ":local"
     volume = name + "-data"
     created = {"image": False, "volume": False, "container": False}
-    emit("start", evidence=str(work), host_spec=args.host_spec, profile_baseline=before)
+    emit("start", evidence=str(work), host_spec=args.host_spec, candidate_sha=candidate, profile_baseline=before)
     try:
         model_cache = copy_model(args.model_cache, work)
         core, adapter = build_wheels(run, sys.executable)
@@ -517,6 +522,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-cache", type=Path)
     parser.add_argument("--host-spec", default="hermes-agent==0.19.0")
+    parser.add_argument("--candidate-sha", help="Require the exact clean committed source revision")
     parser.add_argument("--worker", choices=("talk", "recall", "exercise", "refused"), help=argparse.SUPPRESS)
     parser.add_argument("--port", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
