@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "castellan-hermes"
+version = "1.9.0"
+description = "Optional Hermes host adapter for the Castellan public memory API"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = ["castellan-mem==1.9.0", "PyYAML>=6.0", "python-dotenv>=1.0"]
+
+[project.entry-points."hermes_agent.memory_providers"]
+castellan = "castellan_hermes:register"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["castellan_hermes", "castellan_hermes.*"]
+namespaces = false

@@ -37,6 +37,11 @@ states:
   - "archived"
 
 docs:
+  - path: "docs/reports/353-hermes-adapter-build.md"
+    title: "Hermes adapter jobs 2–4 candidate and disposable proof"
+    piece: "adapter"
+    type: "results"
+    state: "current"
   - path: "docs/reports/382-stage5-clean-install.md"
     title: "Stage 5 standalone core wheel clean-install restart proof"
     piece: "packaging-and-release"

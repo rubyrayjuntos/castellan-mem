@@ -13,7 +13,7 @@ superseded_by:
 
 # CASTELLAN-HERMES-HOOKS — Castellan to Hermes MemoryProvider hook map
 
-**Status:** contract map for adapter development; implementation not started
+**Status:** adapter implementation on the #353 jobs 2–4 candidate; independent acceptance and live cutover remain separate
 **Hermes contract:** `hermes-agent==0.19.0` (the CI contract)
 **Related:** #353, #382, #387, #383, #423
 
@@ -24,9 +24,13 @@ must not open a database, parse a DSN, duplicate retrieval or extraction logic,
 or silently invent a workaround for a missing core operation.
 
 The live Hermes installation is a separate compatibility target. It currently
-reports version 1.1.1 and has additional provider methods; those are not silently
-folded into the 0.19.0 contract. The adapter's supported-host matrix must be
-resolved before acceptance.
+is declared as v1.1.2 by the stage brief and has additional provider methods; those
+are not silently folded into the 0.19.0 contract. The isolated runtime proof uses
+the official v1.1.2 tag at `d8778557d325ba4ad5c7da02ec9717c7e7b72e66`.
+Its Python distribution metadata still says 1.0.6, so the tag and commit identify
+the runtime, not that metadata alone. Published 0.19.0 is the ABC/map CI target;
+the adapter fails closed there because caller-scope/redaction/sanitizer safety
+contracts are absent. See the [candidate report](../../reports/353-hermes-adapter-build.md).
 
 ## Identity and lifecycle
 
@@ -74,11 +78,12 @@ migration contract in #389 and restore a user's prior provider on uninstall.
 ## Gaps that block parity claims
 
 - `queue_prefetch` has no proven public core queue equivalent.
-- **Package boundary:** #382 has approved the distribution name `castellan-mem` and import namespace `castellan_mem`; current `main` is still the pre-boundary `hermes-librarian` 1.9.0 artifact. The adapter's internal folder under the standalone package remains an implementation choice, but the published core namespace does not.
+- **Package boundary:** #382 landed the standalone `castellan-mem` / `castellan_mem` wheel. This candidate adds the separate optional `castellan-hermes` / `castellan_hermes` distribution, staged by `packaging/build_hermes.py`; neither core nor legacy plugin is changed.
 - **Session end:** #387's `end_session` contract is implemented on this branch with a shared-queue drain, optional extraction flush, explicit permission, and incomplete-on-timeout result. Integration and cross-path parity proof remain outstanding.
 - Follow-up topic/session context and non-default settings remain decisions in #353.
-- Hermes 0.19.0 CI and the live Hermes 1.1.1 host require an explicit support matrix.
-- The adapter's final package path is still a decision; implementation must wait for it.
+- Hermes 0.19.0 remains the ABC/map CI reference, not a supported safe runtime; isolated v1.1.2-tag runtime proof is separate.
+- New package path is `src/castellan_hermes`, per the stage brief's delegated layout choice.
+- `queue_prefetch` is adapter-owned bounded scheduling of the same public `prefetch`, not a new core queue or retrieval algorithm.
 
 ## Required proof
 

@@ -19,7 +19,7 @@ superseded_by:
 
 ### Hermes adapter (decided)
 
-- It is a separate package of new code outside `src/castellan_mem`. Building it changes neither the core nor the current `hermes_librarian` plugin. *Undecided:* its folder and package path.
+- It is a separate package of new code outside `src/castellan_mem`. Building it changes neither the core nor the current `hermes_librarian` plugin. The #353 jobs 2–4 candidate chooses `src/castellan_hermes` / distribution `castellan-hermes`, following the stage brief's delegated layout choice.
 - It uses only the public API. It opens no database connection and contains no database driver, SQL, ranking or rendering code. It returns the evidence the core rendered.
 - Profile, owner and session come from trusted Hermes context, never from message text.
 - Every `MemoryProvider` hook, both memory tools and every configured mode has a mapping or a stated reason to skip it. That includes session switches while Hermes is running (`/new`, `/resume`, `/branch`, compression), which arrive through `on_session_switch`.
@@ -28,7 +28,7 @@ superseded_by:
 - Session end and closing the core are different operations.
 - The adapter supports everything the current plugin does through Hermes, working on first install with no owner action: saving conversation turns, prompt recall, session end, note add, replace and remove, and the two lookup tools `memory_get` and `memory_search` (optional, tied to the same tiered-injection setting as today).
 - Note removal keeps its own permission in the core and is on for Hermes from the start. Only if the owner turns it off does a note removed in Hermes stay in Castellan; the adapter then reports the refusal and never says the note was removed.
-- Removing a note removes only the note Hermes named, never others. The current plugin has a bug that can delete every note in the list; a fix is being built on branch `fix/note-removal-deletes-only-named-note`. The adapter matches the plugin's intended behavior, not this bug.
+- Removing a note removes only the note Hermes named, never others. The core now supplies named-note removal via `mutate_memory(action="remove")`; the adapter delegates selection to it, including `previous_content` metadata. It must not reproduce historical broad-list deletion.
 - Deleting conversation history was never offered through Hermes. It and maintenance stay off for the adapter.
 - Each command the current plugin installs (`pyproject.toml` `[project.scripts]`, including the deprecated aliases) needs a named replacement or Ray's recorded decision to drop it.
 

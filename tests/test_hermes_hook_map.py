@@ -80,3 +80,17 @@ def test_hook_map_names_public_castellan_symbols() -> None:
     text = MAP.read_text(encoding="utf-8")
     for name in EXPECTED_CORE_SYMBOLS:
         assert f"`{name}" in text, f"{name} is not mapped in {MAP}"
+
+
+def test_new_adapter_refuses_unsafe_019_runtime_without_opening_core(monkeypatch) -> None:
+    """0.19.0 is an ABC reference, not evidence of modern safety support."""
+    from castellan_hermes import CastellanMemoryProvider
+
+    def forbidden(**kwargs):
+        raise AssertionError("availability must never open core resources")
+
+    monkeypatch.setattr(castellan_mem, "open_castellan", forbidden)
+    provider = CastellanMemoryProvider()
+    assert not provider.is_available()
+    assert "safety contracts" in provider.unavailable_reason()
+    assert provider._bridge is None
