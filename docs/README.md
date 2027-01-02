@@ -94,10 +94,10 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Feature specs](#feature-specs) | 17 |
 | [Implementation specs](#implementation-specs) | 17 |
 | [User guides](#user-guides) | 17 |
-| [Results and evidence](#results-and-evidence) | 45 |
+| [Results and evidence](#results-and-evidence) | 46 |
 | [Standard repository files](#standard-repository-files) | 7 |
 | [Archive](#archive) | 44 |
-| Total | 190 |
+| Total | 191 |
 
 ### Vision
 
@@ -227,6 +227,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 
 | Document | Piece | State |
 |---|---|---|
+| [Hermes adapter jobs 2–4 candidate and disposable proof](reports/353-hermes-adapter-build.md) | Hermes adapter | current |
 | [Hermes behavior baseline](specs/memory-core/v0.1/hermes-behavior-baseline.md) | Hermes adapter | current |
 | [Hybrid vs vector shadow eval: 2026-11-17](evals/2026-11-17-hybrid-shadow-eval.md) | Evaluation | current |
 | [Model-enqueue bug fix and batch-size diagnostics (2026-11-18)](evals/2026-11-18-enqueue-fix-and-model-diagnostics.md) | Evaluation | current |
