@@ -115,6 +115,37 @@ def test_nonprimary_and_crossprofile_write_refusal(runtime, tmp_path):
     assert provider.last_status["sync_turn"]["status"] == "refused"
 
 
+def test_two_profiles_interleave_without_state_bleed(runtime, tmp_path):
+    from castellan_hermes.provider import CastellanMemoryProvider
+
+    alice, calls, config = runtime
+    bob_home = tmp_path / "bob"
+    bob_home.mkdir()
+    bob = CastellanMemoryProvider()
+    with hermes_home_override(bob_home):
+        bob.initialize("bob-session", hermes_home=str(bob_home), agent_identity="bob", config=config)
+
+    def write(provider, home, text):
+        with hermes_home_override(home):
+            provider.sync_turn(text, "Noted")
+            barrier(provider)
+
+    threads = [threading.Thread(target=write, args=(alice, tmp_path, "alice-only")),
+               threading.Thread(target=write, args=(bob, bob_home, "bob-only"))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=3)
+        assert not thread.is_alive()
+    written = {v["user_content"]: (v["caller"].subject_id, v["session_id"])
+               for _, v in calls if "user_content" in v}
+    assert written == {"alice-only": ("alice", "first"), "bob-only": ("bob", "bob-session")}
+    assert alice._bridge is not bob._bridge and alice._bound is not bob._bound
+    with pytest.raises(ValueError, match="another profile"):
+        alice.initialize("wrong", hermes_home=str(bob_home), config=config)
+    bob.shutdown()
+
+
 def test_recursive_redaction_before_storage(runtime):
     provider, calls, _ = runtime
     fake = "https://demo:disposable-password@example.org/private"

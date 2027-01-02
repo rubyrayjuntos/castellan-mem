@@ -140,7 +140,7 @@ was unchanged (`4b2c27d937de896a02b5d63f5c852e9193308c90e6b04fb35230cf9a4eda793d
 
 The PR carries the final clean committed-candidate rerun, source SHA and wheel
 hashes, alongside exact-head CI. The harness refuses a dirty checkout or a
-mismatched explicit candidate SHA. Validation logs include 40 focused parity /
+mismatched explicit candidate SHA. Validation logs include 41 focused parity /
 install / safety tests and three 0.19.0 contract/refusal tests. Removing outer
 whitespace normalization in a disposable source copy makes the rendered-evidence
 invariant test fail; the unmodified candidate passes. Removing reserved-port
