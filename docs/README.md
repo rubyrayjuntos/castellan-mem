@@ -94,10 +94,10 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Feature specs](#feature-specs) | 17 |
 | [Implementation specs](#implementation-specs) | 17 |
 | [User guides](#user-guides) | 17 |
-| [Results and evidence](#results-and-evidence) | 44 |
+| [Results and evidence](#results-and-evidence) | 45 |
 | [Standard repository files](#standard-repository-files) | 7 |
 | [Archive](#archive) | 44 |
-| Total | 189 |
+| Total | 190 |
 
 ### Vision
 
@@ -253,6 +253,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Gap ladder: where the LongMemEval-S gap comes from (design fixed before any run)](superpowers/specs/2026-12-15-gap-ladder-design.md) | Evaluation | current |
 | [Batch 1 protect-writes evidence](specs/memory-core/v0.1/batch1-protect-writes-evidence.md) | Ingest | current |
 | [Install and uninstall: test plan, automation and findings](ops/install-lifecycle.md) | Installer | current |
+| [Stage 5 standalone core wheel clean-install restart proof](reports/382-stage5-clean-install.md) | Packaging and release | current |
 | [Test fixture: adversarial content](../tests/fixtures/sample_repo/docs/adversarial.md) | Tests | current |
 | [Test fixture: architecture](../tests/fixtures/sample_repo/docs/architecture.md) | Tests | current |
 | [Sprint AD readiness check: commits, protected files, safe test commands (#392)](reports/sprint-ad-readiness.md) | Whole project | current |
