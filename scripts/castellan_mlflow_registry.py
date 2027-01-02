@@ -21,22 +21,38 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
+import importlib.util
 import json
+import os
 import re
+import stat
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 DEFAULT_TRACKING_URI = "http://127.0.0.1:5001"
 DEFAULT_MODEL_NAME = "castellan"
 MODEL_TYPE = "castellan-code-version"
-HISTORICAL_EVIDENCE_RUNS = frozenset({
-    "f6481fb8d833464fa21901ea7d0a891b",  # champion, accepted MVP paired full 9a29df58
-    "d0725e84755c4963b10d9a746cf558d4",  # v1.8.0 baseline
-})
+# Historical runs behind the registered versions, pinned to the SHA-256 of their stored
+# artifacts (read from the Castellan MLflow artifact store, read-only, on 2027-01-01).
+HISTORICAL_EVIDENCE_RUNS: dict[str, dict[str, str]] = {
+    "f6481fb8d833464fa21901ea7d0a891b": {  # champion, accepted MVP paired full 9a29df58
+        "full.json": "1a813a57416a78f8d4b746bdf71c3b801956520ddac2f10100c4db2b8b7b3159",
+        "per_question_rows.json": "6cb5e25bb9a89a8242d6968cf17192fd6736fea5d75688d40187fb7e11e7272c",
+    },
+    "d0725e84755c4963b10d9a746cf558d4": {  # v1.8.0 baseline
+        "proto_bench_v180_full_2411685_20261221_235034Z.json":
+            "df17219eef808bf9e54a87a5aeb63b41ede194d936bb2e4fb33e484f9314f055",
+    },
+}
+EVIDENCE_KEY_ENV = "CASTELLAN_EVIDENCE_KEY_FILE"
+DEFAULT_EVIDENCE_KEY = Path.home() / "castellan-mlflow" / "evidence.key"
+SIGNATURE_TAG = "evidence_hmac_sha256"
 LINEAGE_KEYS = ("git_commit", "dataset_sha256", "results_sha256", "results_run_id", "version_label",
                 "role", "evidence")
 
@@ -186,24 +202,115 @@ def paired_content_problem(doc: dict, attempt_commit: str | None) -> str | None:
     return None
 
 
+def _logger():
+    spec = importlib.util.spec_from_file_location(
+        "castellan_mlflow_log_for_registry", Path(__file__).resolve().with_name("castellan_mlflow_log.py"))
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_key() -> bytes:
+    path = Path(os.environ[EVIDENCE_KEY_ENV]).expanduser() if os.environ.get(EVIDENCE_KEY_ENV) else DEFAULT_EVIDENCE_KEY
+    try:
+        st = path.stat()
+    except OSError:
+        raise RegistryError(f"evidence key not found at {path}; cannot verify release evidence. "
+                            "See docs/evals/castellan-benchmarks/README.md for how to create it") from None
+    if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077:
+        raise RegistryError(f"evidence key {path} must be a regular file readable only by its owner (chmod 600)")
+    if hasattr(os, "getuid") and st.st_uid != os.getuid():
+        raise RegistryError(f"evidence key {path} is not owned by the current user")
+    key = path.read_bytes()
+    if len(key) < 32:
+        raise RegistryError(f"evidence key {path} is shorter than 32 bytes")
+    return key
+
+
+def _close(a: float, b: float) -> bool:
+    return abs(a - b) <= 1e-12 * max(1.0, abs(b))
+
+
+def verify_logged_contents(c: Client, run: dict, raw: bytes, doc: dict) -> str | None:
+    """Recompute what the logger writes from the stored results and compare every metric,
+    param, derived tag and table artifact. Returns a problem or None."""
+    log = _logger()
+    tags = _kv(run.get("data", {}).get("tags"))
+    payload = log.build_payload(doc, raw, dataset_sha256=None,
+                                git_commit=tags.get("attempt_git_commit") or None)
+    got_metrics = {m["key"]: m["value"] for m in run["data"].get("metrics", [])}
+    for k, v in payload["metrics"].items():
+        if k not in got_metrics or not _close(float(got_metrics[k]), float(v)):
+            return f"metric {k} does not match the stored results"
+    extra = sorted(set(got_metrics) - set(payload["metrics"]))
+    if extra:
+        return f"metric {extra[0]} is not produced by the stored results"
+    got_params = {p["key"]: p["value"] for p in run["data"].get("params", [])}
+    for k, v in payload["params"].items():
+        if got_params.get(k) != str(v):
+            return f"param {k} does not match the stored results"
+    for k, v in payload["tags"].items():
+        if k in ("latency_note",):
+            continue
+        if tags.get(k) != str(v):
+            return f"tag {k} does not match the stored results"
+    run_id = run["info"]["run_id"]
+    for art, data in payload["artifacts"].items():
+        if art == "results.json":
+            continue
+        try:
+            stored = c.download(run_id, art)
+        except RegistryError as e:
+            return f"artifact {art} unreadable ({e})"
+        if stored != data:
+            return f"artifact {art} does not match the stored results"
+    return None
+
+
 def require_evidence_run(c: Client, run_id: str, what: str) -> dict:
     run = get_run(c, run_id)
     problem = evidence_problem(run)
     if problem:
         raise RegistryError(f"refusing to {what}: run {run_id}: {problem}")
     tags = _kv(run.get("data", {}).get("tags"))
-    if tags.get("historical") != "true":
-        try:
-            raw = c.download(run_id, "results.json")
-            doc = json.loads(raw)
-        except (RegistryError, ValueError) as e:
-            raise RegistryError(f"refusing to {what}: run {run_id}: stored results unreadable ({e})") from e
-        sha = tags.get("results_sha256")
-        if sha and hashlib.sha256(raw).hexdigest() != sha:
-            raise RegistryError(f"refusing to {what}: run {run_id}: stored results do not match results_sha256")
-        problem = paired_content_problem(doc, tags.get("attempt_git_commit"))
-        if problem:
-            raise RegistryError(f"refusing to {what}: run {run_id}: {problem}")
+    if run_id in HISTORICAL_EVIDENCE_RUNS and tags.get("historical") == "true":
+        for art, expected in HISTORICAL_EVIDENCE_RUNS[run_id].items():
+            try:
+                data = c.download(run_id, art)
+            except RegistryError as e:
+                raise RegistryError(f"refusing to {what}: run {run_id}: historical artifact {art} "
+                                    f"unreadable ({e})") from e
+            if hashlib.sha256(data).hexdigest() != expected:
+                raise RegistryError(f"refusing to {what}: run {run_id}: historical artifact {art} "
+                                    "does not match its pinned SHA-256")
+        return run
+    if tags.get("historical") == "true":
+        raise RegistryError(f"refusing to {what}: run {run_id}: historical run is not pinned")
+    try:
+        raw = c.download(run_id, "results.json")
+        doc = json.loads(raw)
+    except (RegistryError, ValueError) as e:
+        raise RegistryError(f"refusing to {what}: run {run_id}: stored results unreadable ({e})") from e
+    results_sha = hashlib.sha256(raw).hexdigest()
+    if tags.get("results_sha256") != results_sha:
+        raise RegistryError(f"refusing to {what}: run {run_id}: stored results do not match results_sha256")
+    problem = paired_content_problem(doc, tags.get("attempt_git_commit"))
+    if problem:
+        raise RegistryError(f"refusing to {what}: run {run_id}: {problem}")
+    try:
+        problem = verify_logged_contents(c, run, raw, doc)
+    except Exception as e:  # results that cannot be recomputed are not evidence
+        problem = f"stored results could not be recomputed ({type(e).__name__})"
+    if problem:
+        raise RegistryError(f"refusing to {what}: run {run_id}: {problem}")
+    key = _load_key()
+    candidate = str((doc.get("meta") or {}).get("candidate_sha") or "")
+    msg = "\n".join(["castellan-evidence-v1", run_id, results_sha,
+                     str(tags.get("attempt_git_commit") or ""), candidate]).encode()
+    expected = hmac.new(key, msg, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(str(tags.get(SIGNATURE_TAG) or ""), expected):
+        raise RegistryError(f"refusing to {what}: run {run_id}: evidence signature missing or invalid")
     return run
 
 
