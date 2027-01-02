@@ -93,11 +93,11 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Governance and decision records](#governance-and-decision-records) | 38 |
 | [Feature specs](#feature-specs) | 17 |
 | [Implementation specs](#implementation-specs) | 17 |
-| [User guides](#user-guides) | 15 |
+| [User guides](#user-guides) | 17 |
 | [Results and evidence](#results-and-evidence) | 45 |
-| [Standard repository files](#standard-repository-files) | 6 |
+| [Standard repository files](#standard-repository-files) | 7 |
 | [Archive](#archive) | 44 |
-| Total | 187 |
+| Total | 190 |
 
 ### Vision
 
@@ -212,6 +212,8 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 | [Agent skill reference: ingestion](../skills/hermes-librarian/references/ingestion.md) | Hermes adapter | current |
 | [Agent skill reference: verification](../skills/hermes-librarian/references/verification.md) | Hermes adapter | current |
 | [Evaluation record](evals/README.md) | Evaluation | current |
+| [Castellan benchmarking guide for the MLflow Assistant](evals/castellan-benchmarks/AGENTS.md) | Evaluation | current |
+| [Castellan MLflow: server, history, logger, registry](evals/castellan-benchmarks/README.md) | Evaluation | current |
 | [Custody protocol and offline harness](evals/custody/README.md) | Evaluation | current |
 | [LongMemEval-S 500 re-run on v1.0.2](evals/longmemeval/500_run/RUNBOOK.md) | Evaluation | current |
 | [Isolated Hermes beta-validation environment](../sandbox/hermes-beta/README.md) | Evaluation | current |
@@ -275,6 +277,7 @@ Delivery fail-loud / ingest stamps landed on `main`; honesty rows `OC-MVP-1`/`OC
 
 | Document | Piece | State |
 |---|---|---|
+| [Claude Code entry point (includes AGENTS.md)](../CLAUDE.md) | Project governance | current |
 | [Contributing guide](../CONTRIBUTING.md) | Project governance | current |
 | [Changelog](../CHANGELOG.md) | Whole project | current |
 | [Code of conduct](../CODE_OF_CONDUCT.md) | Whole project | current |
