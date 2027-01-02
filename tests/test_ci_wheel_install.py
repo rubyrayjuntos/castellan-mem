@@ -76,10 +76,18 @@ def test_split_build_plan_installs_core_alone_then_adapter_and_retains_both(whee
     assert "NoHermes" in smokes[0][0][-1]
     assert "provider registration failed" in smokes[1][0][-1]
     assert all("-I" in argv and "PYTHONPATH" not in kw["env"] for argv, kw in smokes)
+    proofs = [(argv, kw) for argv, kw in calls if any("prove_castellan_clean_install.py" in arg for arg in argv)]
+    assert len(proofs) == 1
+    argv, kwargs = proofs[0]
+    assert "core-install" in argv[0] and "-I" in argv
+    assert kwargs["cwd"] == tmp_path / "work"
+    assert "PYTHONPATH" not in kwargs["env"]
+    assert kwargs["env"]["HOME"].endswith("proof-home")
     assert not (tmp_path / "work").exists()
 
 
-def test_split_build_failure_does_not_publish_untested_wheels(wheel, tmp_path, monkeypatch):
+@pytest.mark.parametrize("failure", ["smoke", "restart"])
+def test_split_build_failure_does_not_publish_untested_wheels(wheel, tmp_path, monkeypatch, failure):
     from test_release_gate import write_core_wheel, write_wheel
 
     work = tmp_path / "work"
@@ -90,10 +98,12 @@ def test_split_build_failure_does_not_publish_untested_wheels(wheel, tmp_path, m
         if "--outdir" in argv:
             dest = Path(argv[argv.index("--outdir") + 1])
             (write_core_wheel if argv[-1].endswith("core-source") else write_wheel)(dest)
-        if "-c" in argv:
-            raise RuntimeError("smoke failed")
+        if (failure == "smoke" and "-c" in argv) or (
+            failure == "restart" and any("prove_castellan_clean_install.py" in arg for arg in argv)
+        ):
+            raise RuntimeError(f"{failure} failed")
 
-    with pytest.raises(RuntimeError, match="smoke failed"):
+    with pytest.raises(RuntimeError, match=f"{failure} failed"):
         wheel.build_and_install(tmp_path, runner=runner)
     assert not (tmp_path / "dist").exists()
     assert not work.exists()

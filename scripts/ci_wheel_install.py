@@ -4,12 +4,15 @@
 The standalone core is staged outside the checkout. A core-only venv proves
 host-independent imports; a separate adapter venv installs both local wheels
 and checks provider registration. Neither smoke opens a database connection.
-Both tested artifacts are copied to dist only after all checks pass.
+Both tested artifacts are copied to dist only after all checks pass. The core
+venv also runs the disposable PostgreSQL save/restart/recall regression.
 
 Prints ``wheel_install_seconds=`` from this process's own clock.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -17,6 +20,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from zipfile import ZipFile
 
 try:
     from release_gate import CORE_SMOKE, inspect_split_wheels
@@ -132,6 +136,10 @@ def build_and_install(root: Path = ROOT, *, runner=_run) -> Path:
         runner([str(build_py), "-m", "build", "--wheel", "--outdir", str(wheel_dir)], cwd=root)
         wheels = sorted(wheel_dir.glob("*.whl"))
         core_wheel, adapter_wheel = inspect_split_wheels(wheels)
+        with ZipFile(core_wheel) as archive:
+            print(json.dumps({"event": "core_wheel", "artifact": core_wheel.name,
+                              "sha256": hashlib.sha256(core_wheel.read_bytes()).hexdigest(),
+                              "files": sorted(archive.namelist())}), flush=True)
         runner([sys.executable, "-m", "venv", str(core_venv)])
         core_py = core_venv / "bin" / "python"
         runner([str(core_py), "-m", "pip", "install", str(core_wheel)])
@@ -143,6 +151,12 @@ def build_and_install(root: Path = ROOT, *, runner=_run) -> Path:
         )
         runner([str(core_py), "-I", "-c", core_smoke], cwd=work, env=install_env(work))
         runner([str(core_py), "-m", "pip", "check"])
+        proof = work / "prove_castellan_clean_install.py"
+        shutil.copy2(Path(__file__).with_name(proof.name), proof)
+        proof_env = install_env(work)
+        proof_env["HOME"] = str(work / "proof-home")
+        Path(proof_env["HOME"]).mkdir()
+        runner([str(core_py), "-I", str(proof)], cwd=work, env=proof_env)
         runner([sys.executable, "-m", "venv", str(install_venv)])
         install_py = install_venv / "bin" / "python"
         runner([str(install_py), "-m", "pip", "install", "--find-links", str(wheel_dir), str(adapter_wheel), str(core_wheel)])
