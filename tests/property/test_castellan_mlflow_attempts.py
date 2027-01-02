@@ -605,3 +605,141 @@ def test_registry_checks_stored_results_not_only_tags(log, reg, tmp_path):
                                   git_commit=commit) as attempt:
             info = attempt.complete(path)
         reg.require_evidence_run(reg.Client(fake.uri), info["run_id"], "register a version")
+
+
+# --- Final gaps: registry re-verification, pinned historical hashes, signed evidence ------
+
+import hashlib as _hashlib
+import hmac as _hmac
+
+
+@pytest.fixture(autouse=True)
+def evidence_key(tmp_path_factory, monkeypatch):
+    """Every test signs with a throwaway key, never the real ~/castellan-mlflow/evidence.key."""
+    key_file = tmp_path_factory.mktemp("key") / "evidence.key"
+    key_file.write_bytes(b"k" * 32)
+    key_file.chmod(0o600)
+    monkeypatch.setenv("CASTELLAN_EVIDENCE_KEY_FILE", str(key_file))
+    return key_file
+
+
+def _sign(key_file, run_id, raw, commit):
+    msg = "\n".join(["castellan-evidence-v1", run_id, _hashlib.sha256(raw).hexdigest(), commit,
+                       commit]).encode()
+    return _hmac.new(key_file.read_bytes(), msg, _hashlib.sha256).hexdigest()
+
+
+def _set(run, key, value):
+    tags = run["data"]["tags"]
+    tags[:] = [t for t in tags if t["key"] != key]
+    tags.append({"key": key, "value": value})
+
+
+def _logged_full(log, fake, tmp_path):
+    path, commit = _saved_full_or_synthetic(tmp_path)
+    with log.recorded_attempt(benchmark="paired", mode="full", tracking_uri=fake.uri,
+                              git_commit=commit) as attempt:
+        info = attempt.complete(path)
+    return info, path, commit
+
+
+def test_signed_full_run_is_accepted_by_registry(log, reg, tmp_path, evidence_key):
+    with FakeMLflow() as fake:
+        info, path, commit = _logged_full(log, fake, tmp_path)
+        run = fake.runs[info["run_id"]]
+        assert info["release_evidence"] is True
+        assert _tags(run)["evidence_hmac_sha256"] == _sign(evidence_key, info["run_id"], path.read_bytes(), commit)
+        reg.require_evidence_run(reg.Client(fake.uri), info["run_id"], "register a version")
+
+
+def test_missing_key_fails_closed_for_release_evidence(log, reg, tmp_path, monkeypatch, evidence_key):
+    monkeypatch.setenv("CASTELLAN_EVIDENCE_KEY_FILE", str(tmp_path / "absent.key"))
+    with FakeMLflow() as fake:
+        with pytest.raises(log.MLflowLogError, match="evidence key"):
+            _logged_full(log, fake, tmp_path)
+        run = next(iter(fake.runs.values()))
+        assert _tags(run).get("release_evidence") != "true"
+    # a signed run cannot be verified without the key either
+    monkeypatch.setenv("CASTELLAN_EVIDENCE_KEY_FILE", str(evidence_key))
+    with FakeMLflow() as fake:
+        info, _, _ = _logged_full(log, fake, tmp_path)
+        monkeypatch.setenv("CASTELLAN_EVIDENCE_KEY_FILE", str(tmp_path / "absent.key"))
+        with pytest.raises(reg.RegistryError, match="evidence key"):
+            reg.require_evidence_run(reg.Client(fake.uri), info["run_id"], "register a version")
+
+
+def test_key_readable_by_others_is_refused(log, reg, tmp_path, evidence_key):
+    evidence_key.chmod(0o644)
+    with FakeMLflow() as fake:
+        with pytest.raises(log.MLflowLogError, match="evidence key"):
+            _logged_full(log, fake, tmp_path)
+
+
+def test_canary_needs_no_key(log, tmp_path, monkeypatch):
+    monkeypatch.setenv("CASTELLAN_EVIDENCE_KEY_FILE", str(tmp_path / "absent.key"))
+    doc = _paired_doc(30)
+    path = _write(tmp_path, doc)
+    with FakeMLflow() as fake:
+        with log.recorded_attempt(benchmark="paired", mode="canary", tracking_uri=fake.uri,
+                                  git_commit="a" * 40) as attempt:
+            info = attempt.complete(path)
+        assert info["release_evidence"] is False
+
+
+def test_forged_results_with_matching_hash_tag_is_refused(log, reg, tmp_path, evidence_key):
+    # Attacker swaps results.json for another valid 500-question file and updates the hash tags,
+    # but cannot produce the signature.
+    with FakeMLflow() as fake:
+        info, path, commit = _logged_full(log, fake, tmp_path)
+        doc = json.loads(path.read_text())
+        doc["meta"]["forged_note"] = "changed"
+        forged = json.dumps(doc).encode()
+        run = fake.runs[info["run_id"]]
+        fake.artifacts[(info["run_id"], "results.json")] = forged
+        new_sha = _hashlib.sha256(forged).hexdigest()
+        _set(run, "results_sha256", new_sha)
+        for prm in run["data"]["params"]:
+            if prm["key"] == "results_sha256":
+                prm["value"] = new_sha
+        with pytest.raises(reg.RegistryError):
+            reg.require_evidence_run(reg.Client(fake.uri), info["run_id"], "register a version")
+
+
+@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(which=st.integers(min_value=0, max_value=3), bump=st.floats(min_value=0.01, max_value=5))
+def test_tampered_metric_is_refused_even_when_signed(log, reg, tmp_path_factory, evidence_key, which, bump):
+    tmp_path = tmp_path_factory.mktemp("metric")
+    with FakeMLflow() as fake:
+        info, _, _ = _logged_full(log, fake, tmp_path)
+        metrics = fake.runs[info["run_id"]]["data"]["metrics"]
+        m = metrics[which % len(metrics)]
+        m["value"] = float(m["value"]) + bump
+        with pytest.raises(reg.RegistryError, match="metric"):
+            reg.require_evidence_run(reg.Client(fake.uri), info["run_id"], "register a version")
+
+
+def test_tampered_table_artifact_is_refused(log, reg, tmp_path, evidence_key):
+    with FakeMLflow() as fake:
+        info, _, _ = _logged_full(log, fake, tmp_path)
+        fake.artifacts[(info["run_id"], "tables/core_per_question.json")] = b"[]"
+        with pytest.raises(reg.RegistryError, match="artifact"):
+            reg.require_evidence_run(reg.Client(fake.uri), info["run_id"], "register a version")
+
+
+def test_final_readback_window_left_finished_evidence_is_caught_by_registry(log, reg, tmp_path, evidence_key):
+    # Simulate the window: run left FINISHED with release_evidence=true but a stored value wrong.
+    with FakeMLflow() as fake:
+        info, _, _ = _logged_full(log, fake, tmp_path)
+        run = fake.runs[info["run_id"]]
+        assert run["info"]["status"] == "FINISHED" and _tags(run)["release_evidence"] == "true"
+        _set(run, "paired_verdict", "499/500 exact pairs")
+        with pytest.raises(reg.RegistryError, match="tag"):
+            reg.require_evidence_run(reg.Client(fake.uri), info["run_id"], "register a version")
+
+
+def test_pinned_historical_hashes_match_saved_files(reg):
+    pins = reg.HISTORICAL_EVIDENCE_RUNS
+    assert set(pins) == {CHAMPION_RUN, BASELINE_RUN}
+    full = Path.home() / "Documents/castellan-mvp-eval-results-9a29df58/full.json"
+    if full.exists():
+        assert pins[CHAMPION_RUN]["full.json"] == _hashlib.sha256(full.read_bytes()).hexdigest()

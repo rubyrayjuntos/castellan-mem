@@ -249,3 +249,10 @@ $PY scripts/castellan_mlflow_registry.py promote --version <n>            # show
 Keep it short and plain. Lead with the answer. Give every number with its source (run id,
 metric name, or file path) and its denominator. Separate measured, historical, replayed,
 projected and synthetic values. Say what was not run.
+
+
+Evidence signing: a run that qualifies as release evidence is signed with HMAC-SHA256 using
+the key at `~/castellan-mlflow/evidence.key` (mode 0600, never printed or committed). A missing
+or unusable key fails that attempt. The registry re-verifies the stored results, recomputes
+logged values from them, checks the signature, and checks pinned artifact hashes for the two
+historical runs behind registered versions. See README.md in this folder.

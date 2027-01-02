@@ -30,10 +30,12 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import hmac
 import json
 import os
 import re
 import signal
+import stat
 import statistics
 import sys
 import time
@@ -504,6 +506,49 @@ def paired_content_problem(doc: dict, attempt_commit: str | None) -> str | None:
     return None
 
 
+EVIDENCE_KEY_ENV = "CASTELLAN_EVIDENCE_KEY_FILE"
+DEFAULT_EVIDENCE_KEY = Path.home() / "castellan-mlflow" / "evidence.key"
+SIGNATURE_TAG = "evidence_hmac_sha256"
+
+
+class EvidenceKeyError(MLflowLogError):
+    """The evidence signing key is missing or unusable."""
+
+
+def evidence_key_path() -> Path:
+    override = os.environ.get(EVIDENCE_KEY_ENV)
+    return Path(override).expanduser() if override else DEFAULT_EVIDENCE_KEY
+
+
+def load_evidence_key() -> bytes:
+    """Read the evidence signing key. Never returns or logs the key anywhere else."""
+    path = evidence_key_path()
+    hint = (f"create it with: (umask 077; python3 -c 'import secrets,pathlib; "
+            f"pathlib.Path(\"{path}\").write_bytes(secrets.token_bytes(32))')")
+    try:
+        st = path.stat()
+    except OSError:
+        raise EvidenceKeyError(f"evidence key not found at {path}; release evidence cannot be signed. "
+                               f"To {hint}") from None
+    if not stat.S_ISREG(st.st_mode):
+        raise EvidenceKeyError(f"evidence key {path} is not a regular file")
+    if st.st_mode & 0o077:
+        raise EvidenceKeyError(f"evidence key {path} is readable by group or others; run chmod 600 on it")
+    if hasattr(os, "getuid") and st.st_uid != os.getuid():
+        raise EvidenceKeyError(f"evidence key {path} is not owned by the current user")
+    key = path.read_bytes()
+    if len(key) < 32:
+        raise EvidenceKeyError(f"evidence key {path} is shorter than 32 bytes")
+    return key
+
+
+def evidence_signature(key: bytes, run_id: str, results_sha256: str, attempt_commit: str,
+                       candidate_sha: str) -> str:
+    msg = "\n".join(["castellan-evidence-v1", run_id, results_sha256, attempt_commit,
+                     candidate_sha]).encode()
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
 class Attempt:
     """One benchmark attempt, recorded as exactly one MLflow run."""
 
@@ -661,6 +706,14 @@ class Attempt:
 
             # Phase 2: all contents are verified; transition to FINISHED, then flip
             # attempt_status=completed and (last) release_evidence=true, and re-verify.
+            signature = None
+            if evidence:
+                # Sign before anything becomes FINISHED or release_evidence=true. A missing or
+                # unusable key fails the attempt, so unsigned release evidence is never written.
+                key = load_evidence_key()
+                signature = evidence_signature(
+                    key, self.run_id, hashlib.sha256(raw).hexdigest(), str(attempt_commit),
+                    str(candidate or ""))
             self.stage = "finalizing"
             self.client.post("runs/update", {"run_id": self.run_id, "status": "FINISHED",
                                              "end_time": int(time.time() * 1000)})
@@ -669,10 +722,13 @@ class Attempt:
                 raise MLflowLogError("read-back: run status is not FINISHED")
             self._set_tags({ATTEMPT_TAG: "completed"})
             if evidence:
+                self._set_tags({SIGNATURE_TAG: signature})
                 self._set_tags({EVIDENCE_TAG: "true"})
                 self._evidence_written = True
             final_tags = {**phase1_tags, ATTEMPT_TAG: "completed",
                           EVIDENCE_TAG: "true" if evidence else "false"}
+            if evidence:
+                final_tags[SIGNATURE_TAG] = signature
             stored = self._read()
             if stored["info"].get("status") != "FINISHED":
                 raise MLflowLogError("read-back: run status is not FINISHED")
